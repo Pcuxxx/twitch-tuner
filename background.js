@@ -202,6 +202,19 @@ async function storeMetric(key, data, generation = externalCacheGeneration) {
   return operation;
 }
 
+async function removeMetric(key, generation = externalCacheGeneration) {
+  const operation = externalCacheWriteQueue.then(async () => {
+    if (generation !== externalCacheGeneration) return;
+    try {
+      await chrome.storage.local.remove(key);
+    } catch (_) {
+      // A stale lookup entry will be checked against the returned stream.
+    }
+  });
+  externalCacheWriteQueue = operation.catch(() => {});
+  return operation;
+}
+
 function finiteMetric(...values) {
   for (const value of values) {
     const number = Number(value);
@@ -320,7 +333,7 @@ async function fetchStreamsChartsMetric(channel, settings, generation = external
     let sampleTime = parseStreamsChartsTime(latest?.time);
     if (!latest || !Number.isFinite(sampleTime) || Date.now() - sampleTime > 30 * 60 * 1000) {
       try {
-        await chrome.storage.local.remove(METRICS_CACHE_PREFIX + "stream-id:" + channel);
+        await removeMetric(METRICS_CACHE_PREFIX + "stream-id:" + channel, generation);
         const refreshedStreamId = await getStreamsChartsStreamId(channel, headers, generation);
         if (refreshedStreamId !== streamId) {
           streamId = refreshedStreamId;
