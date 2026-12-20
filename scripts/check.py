@@ -63,6 +63,11 @@ def main() -> None:
     if not main_bridge or "page-bridge.js" not in (main_bridge.get("js") or []):
         fail("Не зарегистрирован MAIN-world bridge для прямого управления плеером")
 
+    hosts = set(manifest.get("host_permissions") or [])
+    for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*"):
+        if host not in hosts:
+            fail(f"Не добавлено разрешение для внешнего источника: {host}")
+
     parser = IdCollector()
     parser.feed((ROOT / "popup.html").read_text(encoding="utf-8"))
     ids = parser.ids
@@ -76,7 +81,7 @@ def main() -> None:
     if missing_ids:
         fail(f"popup.js обращается к отсутствующим HTML id: {', '.join(missing_ids)}")
 
-    for required_id in ("exportSettings", "importSettings", "importSettingsFile", "transferStatus"):
+    for required_id in ("exportSettings", "importSettings", "importSettingsFile", "transferStatus", "viewerComparisonEnabled", "streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes"):
         if required_id not in ids:
             fail(f"В popup отсутствует элемент переноса настроек: {required_id}")
     if "SETTINGS_BACKUP_FORMAT" not in popup_js or "sanitizeImportedSettings" not in popup_js:
@@ -100,6 +105,23 @@ def main() -> None:
         fail("Смена качества не должна открывать меню Twitch")
     if 'requestPlayerBridge("set-quality"' not in content_js or 'requestPlayerBridge("get-qualities"' not in content_js:
         fail("Смена качества должна обращаться к прямому player bridge")
+
+    for marker in ("VIEWER_COUNTER_SELECTORS", "insertAdjacentElement(\"afterend\", viewerSourcesNode)",
+                   "TT_FETCH_EXTERNAL_METRICS", "TwitchTracker", "Streams Charts",
+                   "VIEWER_DISCOVERY_TIMEOUT_MS", "viewerSourcesObservedRoot"):
+        if marker not in content_js:
+            fail(f"Не найдена реализация внешних показателей аудитории: {marker}")
+    if "nativeCounter.textContent" in content_js or "nativeCounter.innerHTML" in content_js:
+        fail("Внешние показатели не должны изменять оригинальный счётчик Twitch")
+
+    background_js = (ROOT / "background.js").read_text(encoding="utf-8")
+    for marker in ("fetchTwitchTrackerMetric", "fetchStreamsChartsMetric", "TT_FETCH_EXTERNAL_METRICS",
+                   "TRACKER_CACHE_MS", "STREAM_LOOKUP_CACHE_MS"):
+        if marker not in background_js:
+            fail(f"В background отсутствует внешний источник: {marker}")
+    popup_js = (ROOT / "popup.js").read_text(encoding="utf-8")
+    if 'settings.streamschartsToken = "";' not in popup_js:
+        fail("API Token Streams Charts должен исключаться из резервной копии")
 
     bridge_js = (ROOT / "page-bridge.js").read_text(encoding="utf-8")
     for marker in ("mediaPlayerInstance", "getQualities", "setQuality", "setAutoQualityMode", "__reactFiber$"):

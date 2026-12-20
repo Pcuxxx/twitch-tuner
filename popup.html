@@ -162,8 +162,22 @@
       <label class="field-label" for="hiddenChannels">Каналы, которые нужно скрыть</label>
       <textarea id="hiddenChannels" rows="4" maxlength="2500" placeholder="shroud, xqc, pokimane"></textarea>
       <p class="inline-status">Имена через запятую или с новой строки. Фильтр использует CSS-селекторы и не сканирует страницу циклически.</p>
-      <div class="subsection-heading"><h3>Перенос настроек</h3><span class="micro-note">Для перехода на версию из магазина</span></div>
-      <p class="inline-status">Сохрани настройки в JSON перед удалением тестовой версии. После установки версии из Edge Add-ons загрузи этот файл обратно: профили, фильтры чата и выбранные параметры восстановятся.</p>
+      <div class="subsection-heading"><h3>Сравнение аудитории</h3><span class="micro-note">Счётчик Twitch не изменяется</span></div>
+      <label class="setting-row"><span class="setting-icon">◉</span><span class="setting-copy"><b>Дополнительные показатели рядом с аудиторией</b><small>Показывает TwitchTracker 30D AVG и Streams Charts 5M рядом с оригинальным числом Twitch.</small></span><input class="toggle" id="viewerComparisonEnabled" type="checkbox"></label>
+      <label class="field-label" for="streamsChartsClientId">Streams Charts Client-ID</label>
+      <input class="api-key-input" id="streamsChartsClientId" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Вставь Client-ID">
+      <label class="field-label" for="streamschartsToken">Streams Charts Token</label>
+      <input class="api-key-input" id="streamschartsToken" type="password" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="Вставь Token">
+      <label class="field-label" for="streamsChartsRefreshMinutes">Частота запросов Streams Charts</label>
+      <select id="streamsChartsRefreshMinutes">
+        <option value="360">Раз в 6 часов · экономный режим</option>
+        <option value="720">Раз в 12 часов</option>
+        <option value="1440">Раз в 24 часа</option>
+      </select>
+      <p class="inline-status">TwitchTracker отдаёт среднее за 30 дней, а не live-счётчик. Streams Charts показывает последний 5-минутный срез. Его API стоит от $199/мес. за 500 кредитов; серия стоит 3 кредита, поиск трансляции — ещё 1. При интервале 6 часов один постоянно открываемый канал может расходовать около 480 кредитов за 30 дней. <a href="https://streamscharts.com/api" target="_blank" rel="noopener noreferrer">API и ключи</a> · <a href="https://streamscharts.com/api/pricing" target="_blank" rel="noopener noreferrer">тарифы</a>. Ключи хранятся локально и не попадают в экспорт настроек.</p>
+
+      <div class="subsection-heading"><h3>Перенос настроек</h3><span class="micro-note">Резервная копия</span></div>
+      <p class="inline-status">Сохрани параметры в JSON, чтобы перенести их в другую папку или браузер. API-ключи Streams Charts в резервную копию не включаются.</p>
       <div class="settings-transfer">
         <button class="secondary-button" id="exportSettings" type="button">Экспортировать настройки</button>
         <button class="secondary-button" id="importSettings" type="button">Импортировать настройки</button>

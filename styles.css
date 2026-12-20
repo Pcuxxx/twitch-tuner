@@ -192,3 +192,76 @@ html.tt-chat-filter-active .tt-chat-highlighted {
   box-shadow: 0 8px 26px #0008 !important;
   font: 600 11px/1.4 "Segoe UI", Inter, system-ui, sans-serif !important;
 }
+
+
+/* Compact external audience references. Twitch's native viewer counter is untouched. */
+#tt-viewer-sources {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  margin-left: 8px !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+  color: #efeff1 !important;
+  font: 600 12px/1.2 "Segoe UI", Inter, system-ui, sans-serif !important;
+}
+#tt-viewer-sources .tt-viewer-source {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-height: 21px !important;
+  padding: 2px 6px !important;
+  border: 1px solid #34343b !important;
+  border-radius: 5px !important;
+  background: #18181b !important;
+  color: #dedee3 !important;
+  text-decoration: none !important;
+  font: inherit !important;
+  line-height: 1.15 !important;
+  transition: border-color .12s ease, background-color .12s ease !important;
+}
+#tt-viewer-sources .tt-viewer-source:hover {
+  border-color: #62626d !important;
+  background: #222226 !important;
+  text-decoration: none !important;
+}
+#tt-viewer-sources .tt-viewer-source__label {
+  color: #a0a0aa !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: .025em !important;
+}
+#tt-viewer-sources .tt-viewer-source--tracker .tt-viewer-source__label {
+  color: #43c787 !important;
+}
+#tt-viewer-sources .tt-viewer-source--streamscharts .tt-viewer-source__label {
+  color: #b38af2 !important;
+}
+#tt-viewer-sources .tt-viewer-source__value {
+  color: #efeff1 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#tt-viewer-sources .tt-viewer-source__period {
+  color: #878790 !important;
+  font-size: 8px !important;
+  font-weight: 650 !important;
+}
+#tt-viewer-sources .tt-viewer-source.is-unavailable .tt-viewer-source__value {
+  color: #777780 !important;
+}
+#tt-viewer-sources .tt-viewer-source.is-stale {
+  border-style: dashed !important;
+  border-color: #665c76 !important;
+}
+@media (max-width: 760px) {
+  #tt-viewer-sources {
+    gap: 3px !important;
+    margin-left: 5px !important;
+  }
+  #tt-viewer-sources .tt-viewer-source {
+    gap: 3px !important;
+    padding-inline: 4px !important;
+  }
+}
