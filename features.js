@@ -136,23 +136,39 @@
     };
   }
 
-  function getCardContainer(anchor) {
+  function getCardContainer(anchor, cache) {
+    const cached = cache?.get(anchor);
+    if (cached) return cached;
+
     let node = anchor;
     for (let depth = 0; depth < 6 && node?.parentElement; depth += 1) {
       const text = node.innerText || node.textContent || "";
-      if (/(?:viewers?|зрител(?:ей|я)?)/i.test(text) && text.length < 1800) return node;
-      if (node.matches?.("article")) return node;
+      if (/(?:viewers?|зрител(?:ей|я)?)/i.test(text) && text.length < 1800) {
+        cache?.set(anchor, node);
+        return node;
+      }
+      if (node.matches?.("article")) {
+        cache?.set(anchor, node);
+        return node;
+      }
       node = node.parentElement;
     }
-    return anchor.parentElement || anchor;
+
+    const result = anchor.parentElement || anchor;
+    cache?.set(anchor, result);
+    return result;
   }
 
   function collectChannelCards(root) {
+    // Cache card discovery only for this scan. Twitch replaces card DOM nodes as
+    // the directory updates, so keeping these references across scans is unsafe.
+    const cardCache = new WeakMap();
     let anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
     if (!anchors.length) {
       anchors = [...root.querySelectorAll('a[href^="/"]')].filter((anchor) => {
         if (!channelFromPath(anchor.getAttribute("href") || "")) return false;
-        const cardText = (getCardContainer(anchor).innerText || getCardContainer(anchor).textContent || "");
+        const card = getCardContainer(anchor, cardCache);
+        const cardText = card.innerText || card.textContent || "";
         return /(?:viewers?|зрител(?:ей|я)?|live)/i.test(cardText);
       }).slice(0, 180);
     }
@@ -161,7 +177,7 @@
       const href = anchor.getAttribute("href") || "";
       const channel = channelFromPath(href);
       if (!channel || found.has(channel)) continue;
-      const card = getCardContainer(anchor);
+      const card = getCardContainer(anchor, cardCache);
       const text = (card.innerText || card.textContent || "").replace(/\s+/g, " ").trim();
       const viewerCount = parseCount(text);
       const liveTag = card.querySelector('[data-a-target="preview-card-live-tag"]');
