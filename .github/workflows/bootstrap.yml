@@ -1,0 +1,70 @@
+name: Restore complete source tree
+
+on:
+  push:
+    branches: ["sync/v1.3.2-full-source"]
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Restore project files from the temporary source bundle
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64
+          import io
+          import shutil
+          import tempfile
+          import zipfile
+          from pathlib import Path
+
+          parts = sorted(Path("bootstrap-parts").glob("part-*.b64"))
+          if not parts:
+              raise SystemExit("Source bundle parts are missing")
+          encoded = "".join(part.read_text(encoding="ascii").strip() for part in parts)
+          payload = base64.b64decode(encoded, validate=True)
+
+          with tempfile.TemporaryDirectory() as temp_dir:
+              temp_root = Path(temp_dir)
+              with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                  for item in archive.infolist():
+                      target = (temp_root / item.filename).resolve()
+                      if temp_root.resolve() not in target.parents and target != temp_root.resolve():
+                          raise SystemExit(f"Unsafe path in source bundle: {item.filename}")
+                  archive.extractall(temp_root)
+
+              source = temp_root
+              if not (source / "manifest.json").is_file():
+                  raise SystemExit("manifest.json not found in source bundle")
+              for item in source.iterdir():
+                  destination = Path(item.name)
+                  if item.is_dir():
+                      shutil.copytree(item, destination, dirs_exist_ok=True)
+                  else:
+                      shutil.copy2(item, destination)
+
+          shutil.rmtree("bootstrap-parts")
+          bootstrap_workflow = Path(".github/workflows/bootstrap.yml")
+          if bootstrap_workflow.exists():
+              bootstrap_workflow.unlink()
+          PY
+      - name: Validate and package restored source
+        run: |
+          python scripts/check.py
+          python scripts/package.py
+      - name: Commit restored source tree
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: restore full Twitch Tuner source and release tooling"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
