@@ -89,7 +89,6 @@
           sourcePath: String(sample.sourcePath || "/").slice(0, 180)
         });
       }
-      if (result.length >= 1200) break;
     }
     return result.slice(-1200);
   }
