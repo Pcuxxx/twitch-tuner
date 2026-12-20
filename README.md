@@ -58,7 +58,7 @@ Twitch Tuner — расширение для Chromium-браузеров. Оно
 
 ## Установка
 
-1. Скачай единственный файл `Twitch-Tuner-v1.4.2.zip` со страницы [GitHub Releases](https://github.com/Pcuxxx/twitch-tuner/releases/latest).
+1. Скачай единственный файл `Twitch-Tuner-v1.4.3.zip` со страницы [GitHub Releases](https://github.com/Pcuxxx/twitch-tuner/releases/latest).
 2. Распакуй архив. Внутри будет одна папка `Twitch-Tuner`.
 3. Открой страницу расширений браузера: `edge://extensions` или `chrome://extensions`.
 4. Включи «Режим разработчика».
