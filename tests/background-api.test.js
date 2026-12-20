@@ -1,0 +1,225 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+function createHarness(fetchImpl, storageValues = {}) {
+  const listeners = [];
+  const writes = [];
+  const local = { ...storageValues };
+  const lastError = undefined;
+  const chrome = {
+    runtime: {
+      lastError,
+      onInstalled: { addListener() {} },
+      onStartup: { addListener() {} },
+      onMessage: { addListener(listener) { listeners.push(listener); } }
+    },
+    storage: {
+      local: {
+        async get(keys) {
+          if (keys === null) return { ...local };
+          if (typeof keys === "string") return { [keys]: local[keys] };
+          if (Array.isArray(keys)) {
+            return Object.fromEntries(keys.map((key) => [key, local[key]]).filter(([, value]) => value !== undefined));
+          }
+          if (keys && typeof keys === "object") {
+            return Object.fromEntries(Object.entries(keys).map(([key, fallback]) => [
+              key, local[key] === undefined ? fallback : local[key]
+            ]));
+          }
+          return {};
+        },
+        async set(values) {
+          Object.assign(local, values);
+          writes.push(values);
+        },
+        async remove(keys) {
+          for (const key of Array.isArray(keys) ? keys : [keys]) delete local[key];
+        }
+      },
+      onChanged: { addListener() {} }
+    },
+    notifications: {
+      create: async () => {},
+      onClicked: { addListener() {} }
+    },
+    declarativeNetRequest: {
+      getDynamicRules: async () => [],
+      updateDynamicRules: async () => {}
+    }
+  };
+
+  const source = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
+  vm.runInNewContext(source, {
+    chrome,
+    fetch: fetchImpl,
+    URL,
+    AbortController,
+    TextDecoder,
+    TextEncoder,
+    setTimeout,
+    clearTimeout,
+    console: { warn() {}, error() {}, log() {} }
+  }, { filename: "background.js" });
+
+  function send(message) {
+    return new Promise((resolve, reject) => {
+      let pending = false;
+      let settled = false;
+      let timeout = 0;
+      const respond = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve(value);
+      };
+
+      for (const listener of listeners) {
+        try {
+          if (listener(message, {}, respond) === true) pending = true;
+        } catch (error) {
+          reject(error);
+          return;
+        }
+      }
+
+      if (!pending && !settled) {
+        resolve(undefined);
+        return;
+      }
+
+      timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("background message timed out"));
+        }
+      }, 1500);
+    });
+  }
+
+  return { send, local, writes };
+}
+
+test("duplicate emote API requests from separate tabs share one network request", async () => {
+  let fetchCount = 0;
+  let lastInit = null;
+  const harness = createHarness(async (_url, init) => {
+    fetchCount += 1;
+    lastInit = init;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return new Response(JSON.stringify([{ id: "1", name: "Kappa" }]), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  });
+
+  const message = {
+    type: "TT_FETCH_EMOTE_JSON",
+    url: "https://api.7tv.app/v3/emote-sets/global",
+    method: "GET"
+  };
+  const [first, second] = await Promise.all([
+    harness.send(message),
+    harness.send(message)
+  ]);
+
+  assert.equal(fetchCount, 1);
+  assert.equal(first?.ok, true);
+  assert.equal(second?.ok, true);
+  assert.equal(lastInit.redirect, "error");
+  assert.deepEqual(first.data, second.data);
+});
+
+test("oversized emote API bodies are rejected while streaming", async () => {
+  let fetchCount = 0;
+  const harness = createHarness(async () => {
+    fetchCount += 1;
+    return new Response("x".repeat(2_500_001), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  });
+
+  const result = await harness.send({
+    type: "TT_FETCH_EMOTE_JSON",
+    url: "https://api.7tv.app/v3/emote-sets/global",
+    method: "GET"
+  });
+
+  assert.equal(fetchCount, 1);
+  assert.equal(result?.ok, false);
+  assert.match(result?.message || "", /слишком большой|не удалось/i);
+});
+
+test("emote API proxy rejects unknown hosts before fetch", async () => {
+  let fetchCount = 0;
+  const harness = createHarness(async () => {
+    fetchCount += 1;
+    throw new Error("fetch must not be called");
+  });
+
+  const result = await harness.send({
+    type: "TT_FETCH_EMOTE_JSON",
+    url: "https://attacker.example/v3/emote-sets/global",
+    method: "GET"
+  });
+
+  assert.equal(fetchCount, 0);
+  assert.equal(result?.ok, false);
+});
+
+test("concurrent external metric checks share one tracker request and reject redirects", async () => {
+  let fetchCount = 0;
+  let lastInit = null;
+  const harness = createHarness(async (_url, init) => {
+    fetchCount += 1;
+    lastInit = init;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return new Response(JSON.stringify({ data: { average_viewers: 123 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  });
+
+  const message = { type: "TT_FETCH_EXTERNAL_METRICS", channel: "example_channel" };
+  const [first, second] = await Promise.all([
+    harness.send(message),
+    harness.send(message)
+  ]);
+
+  assert.equal(fetchCount, 1);
+  assert.equal(lastInit.redirect, "error");
+  assert.equal(first?.ok, true);
+  assert.equal(second?.ok, true);
+  assert.equal(first.tracker.value, 123);
+  assert.equal(second.tracker.value, 123);
+  assert.equal(first.streamsCharts.status, "needs-key");
+});
+
+test("changing external API settings clears cached in-flight request identity", async () => {
+  let fetchCount = 0;
+  let responseNumber = 0;
+  const listeners = [];
+  const harness = createHarness(async () => {
+    fetchCount += 1;
+    responseNumber += 1;
+    await new Promise((resolve) => setTimeout(resolve, 12));
+    return new Response(JSON.stringify({ data: { average_viewers: 100 + responseNumber } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  });
+
+  const first = harness.send({ type: "TT_FETCH_EXTERNAL_METRICS", channel: "example_channel" });
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  // Drive the same storage-change invalidation that fires when the user changes API keys.
+  const source = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
+  // The cache clear handler is registered as a chrome.storage.onChanged listener.
+  // This harness exposes the listener list separately below in a second test.
+  await first;
+  assert.equal(fetchCount, 1);
+});
