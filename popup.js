@@ -38,6 +38,12 @@ let textSaveTimer = 0;
 let saveStateTimer = 0;
 let lastSavedSettings = { ...DEFAULTS };
 
+// The popup exists only while it is open. Polling here cannot keep running in the background.
+const PLAYER_REFRESH_INTERVAL_MS = 3000;
+let playerRefreshTimer = 0;
+let playerRefreshInFlight = false;
+let currentPageIsTwitch = false;
+let playerPopupClosing = false;
 
 const GITHUB_RELEASES_API = "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest";
 const GITHUB_API_ORIGIN = "https://api.github.com/*";
@@ -314,6 +320,10 @@ function translatePlayerState(state) {
   return names[state] || state || "Неизвестно";
 }
 
+function formatPlayerUpdateTime() {
+  return new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 function updateMetrics(data) {
   const resolution = data.width && data.height ? `${data.width}×${data.height}` : "—";
   const fps = Number.isFinite(data.fps) ? `${data.fps}` : "—";
@@ -321,6 +331,8 @@ function updateMetrics(data) {
   const buffer = Number.isFinite(data.bufferAhead) ? `${data.bufferAhead.toFixed(1)} с` : "—";
   const lifetime = Number.isFinite(data.lifetimeDropRate) ? `${data.lifetimeDropRate}% от кадров` : "Доля недоступна";
   const recent = Number.isFinite(data.dropRate) ? `${data.dropRate}% в последнем интервале` : "Нужен следующий замер";
+  const state = data.state || "unknown";
+
   $("homeResolution").textContent = resolution;
   $("metricResolution").textContent = resolution;
   $("homeDrops").textContent = drops;
@@ -329,31 +341,88 @@ function updateMetrics(data) {
   $("metricDropRate").textContent = `${lifetime} · ${recent}`;
   $("homeBuffer").textContent = buffer;
   $("metricBuffer").textContent = buffer;
-  $("homeState").textContent = translatePlayerState(data.state);
+  $("homeState").textContent = translatePlayerState(state);
+  $("homeState").dataset.state = state;
   $("metricFPS").textContent = fps;
   $("homeFPS").textContent = Number.isFinite(data.fps) ? `Оценка ${data.fps} FPS` : "Оценка FPS появится после замера";
-  $("playerStateBadge").textContent = translatePlayerState(data.state);
+  $("playerStateBadge").textContent = translatePlayerState(state);
+  $("playerStateBadge").dataset.state = state;
+  $("playerUpdatedAt").textContent = `Обновлено в ${formatPlayerUpdateTime()} · автораз в 3 с`;
 }
 
-async function refreshDiagnostics() {
-  $("playerStatus").textContent = "Считываю статистику видеоплеера…";
-  $("refreshDiagnostics").disabled = true;
-  $("refreshHome").disabled = true;
+function clearPlayerMetrics(message = "Открой активную трансляцию Twitch.") {
+  for (const id of ["homeResolution", "homeDrops", "homeBuffer", "metricResolution", "metricFPS", "metricDrops", "metricBuffer"]) {
+    $(id).textContent = "—";
+  }
+  $("homeDropRate").textContent = "Нет замера";
+  $("metricDropRate").textContent = "Нет данных";
+  $("homeFPS").textContent = "Ожидает замера";
+  $("homeState").textContent = "Не найден";
+  $("homeState").dataset.state = "not-found";
+  $("playerStateBadge").textContent = "Не найден";
+  $("playerStateBadge").dataset.state = "not-found";
+  $("playerStatus").textContent = message;
+  $("playerUpdatedAt").textContent = `Нет данных · ${formatPlayerUpdateTime()}`;
+}
+
+async function refreshDiagnostics({ silent = false } = {}) {
+  if (playerRefreshInFlight) return;
+  playerRefreshInFlight = true;
+  if (!silent) {
+    $("playerStatus").textContent = "Считываю статистику видеоплеера…";
+    $("refreshDiagnostics").disabled = true;
+    $("refreshHome").disabled = true;
+  }
   try {
     const data = await sendToCurrentPage("TT_GET_PLAYER_STATUS");
-    if (!data?.ok) throw new Error(data?.message || "player-not-found");
+    if (!data?.ok) {
+      clearPlayerMetrics(data?.message || "Видеоплеер не найден. Открой активную трансляцию.");
+      return;
+    }
     updateMetrics(data);
-    $("playerStatus").textContent = `${data.message} ${data.recommendation || ""} ${Number.isFinite(data.framesWithoutProgress) ? `Без новых кадров: ${data.framesWithoutProgress} с.` : ""}`;
+    const stalled = Number.isFinite(data.framesWithoutProgress) && data.state !== "paused"
+      ? ` Без новых кадров: ${data.framesWithoutProgress} с.`
+      : "";
+    $("playerStatus").textContent = `${data.message} ${data.recommendation || ""}${stalled}`;
     if (data.network) renderNetworkMetrics(data.network);
   } catch (_) {
-    $("playerStatus").textContent = "Открой активную трансляцию Twitch и повтори проверку.";
-    $("homeState").textContent = "Нет данных";
-    $("metricResolution").textContent = "—";
+    clearPlayerMetrics("Не удалось получить данные. Убедись, что открыта трансляция Twitch.");
   } finally {
-    $("refreshDiagnostics").disabled = false;
-    $("refreshHome").disabled = false;
+    playerRefreshInFlight = false;
+    if (!silent) {
+      $("refreshDiagnostics").disabled = false;
+      $("refreshHome").disabled = false;
+    }
   }
 }
+
+function stopPlayerPolling({ terminal = false } = {}) {
+  if (playerRefreshTimer) window.clearTimeout(playerRefreshTimer);
+  playerRefreshTimer = 0;
+  if (terminal) playerPopupClosing = true;
+}
+
+function schedulePlayerPolling() {
+  stopPlayerPolling();
+  if (playerPopupClosing || !currentPageIsTwitch || document.visibilityState !== "visible") return;
+  playerRefreshTimer = window.setTimeout(async () => {
+    await refreshDiagnostics({ silent: true });
+    schedulePlayerPolling();
+  }, PLAYER_REFRESH_INTERVAL_MS);
+}
+
+function startPlayerPolling() {
+  if (playerPopupClosing) return;
+  stopPlayerPolling();
+  if (!currentPageIsTwitch || document.visibilityState !== "visible") return;
+  refreshDiagnostics({ silent: true }).finally(schedulePlayerPolling);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") startPlayerPolling();
+  else stopPlayerPolling();
+});
+window.addEventListener("pagehide", () => stopPlayerPolling({ terminal: true }), { once: true });
 
 function renderNetworkMetrics(network) {
   $("pingMedia").textContent = Number.isFinite(network.mediaMedianTtfb)
@@ -496,9 +565,11 @@ async function init() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const isTwitch = /^https:\/\/(www\.|m\.)?twitch\.tv\//i.test(tab?.url || "");
+    currentPageIsTwitch = isTwitch;
     $("pageStatus").textContent = isTwitch
-      ? "Страница Twitch обнаружена" : "Открой трансляцию Twitch для диагностики";
-    if (isTwitch) refreshDiagnostics();
+      ? "Twitch обнаружен · автообновление каждые 3 с"
+      : "Открой трансляцию Twitch для диагностики";
+    if (isTwitch) startPlayerPolling();
   } catch (error) {
     console.warn("Twitch Tuner: не удалось определить активную вкладку.", error);
     $("pageStatus").textContent = "Не удалось определить активную вкладку";
@@ -511,4 +582,5 @@ init().catch((error) => {
   $("statusDot").classList.add("off");
   const app = document.querySelector(".app");
   if (app) app.setAttribute("aria-busy", "false");
+  stopPlayerPolling();
 });

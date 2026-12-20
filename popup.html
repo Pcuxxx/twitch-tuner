@@ -61,6 +61,7 @@
         <article class="metric-card"><span>Буфер</span><strong id="homeBuffer">—</strong><small>Секунд впереди</small></article>
         <article class="metric-card"><span>Состояние</span><strong class="state-value" id="homeState">Не проверено</strong><small id="homeFPS">Ожидает замера</small></article>
       </div>
+      <p class="telemetry-stamp" id="playerUpdatedAt">Данные обновляются, пока окно расширения открыто</p>
       <div class="notice-line"><span class="notice-icon">i</span><p>Показатели читаются из браузерного видеоплеера. Расширение не может принудительно разогнать декодер или исправить плохое соединение, но поможет определить причину и выбрать подходящее качество.</p></div>
       <div class="home-actions">
         <button class="primary-button" id="openVideoTab" type="button">Открыть диагностику видео <span>↗</span></button>
@@ -83,7 +84,7 @@
         <button class="primary-button" id="refreshDiagnostics" type="button">Снять показатели <span>↻</span></button>
         <button class="secondary-button" id="recoverPlayer" type="button">Восстановить плеер</button>
       </div>
-      <p class="inline-status" id="playerStatus" aria-live="polite">Замер выполняется только по запросу и при проверке зависаний.</p>
+      <p class="inline-status" id="playerStatus" aria-live="polite">Статус обновляется автоматически каждые 3 секунды, пока открыто это окно.</p>
 
       <div class="subsection-heading"><h3>Сеть и Twitch-сервисы</h3><span class="micro-note">Без постоянных запросов</span></div>
       <button class="secondary-button full-button" id="runNetworkTest" type="button">Запустить сетевую проверку</button>
