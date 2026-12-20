@@ -28,7 +28,8 @@ function createDirectoryHarness(cardCount = 10) {
 
   const anchors = [];
   for (let index = 0; index < cardCount; index += 1) {
-    const card = makeContainer("123 viewers");
+    const grid = makeContainer("");
+    const card = makeContainer("123 viewers", grid);
     const wrapper2 = makeContainer("", card);
     const wrapper1 = makeContainer("", wrapper2);
     anchors.push({
