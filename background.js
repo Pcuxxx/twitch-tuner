@@ -99,6 +99,51 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const TRACKER_CACHE_MS = 30 * 60 * 1000;
 const STREAM_LOOKUP_CACHE_MS = 6 * 60 * 60 * 1000;
 const METRICS_CACHE_PREFIX = "tt:viewer-metrics:";
+const MAX_METRIC_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_EMOTE_RESPONSE_BYTES = 2500000;
+
+async function readResponseTextLimited(response, maximumBytes) {
+  const declaredLength = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
+    const error = new Error("Сервис вернул слишком большой ответ.");
+    error.code = "RESPONSE_TOO_LARGE";
+    try { await response.body?.cancel(); } catch (_) {}
+    throw error;
+  }
+
+  if (!response.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
+      const error = new Error("Сервис вернул слишком большой ответ.");
+      error.code = "RESPONSE_TOO_LARGE";
+      throw error;
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      totalBytes += value?.byteLength || 0;
+      if (totalBytes > maximumBytes) {
+        try { await reader.cancel(); } catch (_) {}
+        const error = new Error("Сервис вернул слишком большой ответ.");
+        error.code = "RESPONSE_TOO_LARGE";
+        throw error;
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } finally {
+    try { reader.releaseLock(); } catch (_) {}
+  }
+}
 
 async function requestJson(url, headers = {}) {
   const controller = new AbortController();
@@ -117,7 +162,7 @@ async function requestJson(url, headers = {}) {
       error.status = response.status;
       throw error;
     }
-    const body = await response.text();
+    const body = await readResponseTextLimited(response, MAX_METRIC_RESPONSE_BYTES);
     try { return JSON.parse(body); }
     catch (_) { throw new Error("Сервис вернул не JSON."); }
   } finally {
@@ -314,7 +359,7 @@ async function fetchStreamsChartsMetric(channel, settings) {
   }
 }
 
-async function fetchExternalViewerMetrics(channel) {
+async function fetchExternalViewerMetricsUncached(channel) {
   if (!/^[a-z0-9_]{2,25}$/i.test(channel)) {
     return { ok: false, message: "Некорректное имя канала." };
   }
@@ -327,6 +372,17 @@ async function fetchExternalViewerMetrics(channel) {
   return { ok: true, channel, tracker, streamsCharts, fetchedAt: Date.now() };
 }
 
+const externalMetricRequests = new Map();
+function fetchExternalViewerMetrics(channel) {
+  const key = String(channel || "").toLowerCase();
+  const existing = externalMetricRequests.get(key);
+  if (existing) return existing;
+  const request = fetchExternalViewerMetricsUncached(key)
+    .finally(() => externalMetricRequests.delete(key));
+  externalMetricRequests.set(key, request);
+  return request;
+}
+
 async function clearExternalMetricCaches() {
   try {
     const all = await chrome.storage.local.get(null);
@@ -337,7 +393,7 @@ async function clearExternalMetricCaches() {
   }
 }
 
-async function fetchEmoteCatalogRequest(message) {
+async function fetchEmoteCatalogRequestUncached(message) {
   let url;
   try { url = new URL(String(message.url || "")); }
   catch (_) { return { ok: false, message: "Некорректный адрес API." }; }
@@ -379,12 +435,28 @@ async function fetchEmoteCatalogRequest(message) {
       credentials: "omit", cache: "no-store", redirect: "error", signal: controller.signal
     });
     if (!response.ok) return { ok: false, message: "API вернул HTTP " + response.status + "." };
-    const responseText = await response.text();
-    if (responseText.length > 2500000) return { ok: false, message: "Ответ API слишком большой." };
+    const responseText = await readResponseTextLimited(response, MAX_EMOTE_RESPONSE_BYTES);
     return { ok: true, data: JSON.parse(responseText) };
   } catch (error) {
     return { ok: false, message: error?.name === "AbortError" ? "API не ответил за 10 секунд." : "Не удалось получить каталог эмотов." };
   } finally { clearTimeout(timer); }
+}
+
+const emoteApiRequests = new Map();
+function fetchEmoteCatalogRequest(message) {
+  const url = String(message?.url || "");
+  const method = String(message?.method || "GET").toUpperCase();
+  const body = String(message?.body || "");
+  if (url.length > 2048 || body.length > 2048) {
+    return Promise.resolve({ ok: false, message: "Запрос к каталогу эмотов слишком большой." });
+  }
+  const key = method + "\u0000" + url + "\u0000" + body;
+  const existing = emoteApiRequests.get(key);
+  if (existing) return existing;
+  const request = fetchEmoteCatalogRequestUncached(message)
+    .finally(() => emoteApiRequests.delete(key));
+  emoteApiRequests.set(key, request);
+  return request;
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
