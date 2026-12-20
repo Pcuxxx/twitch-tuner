@@ -1,0 +1,92 @@
+/* Twitch Tuner v1.3.1 */
+:root {
+  --bg: #111016;
+  --bg-panel: #191821;
+  --bg-input: #211f2b;
+  --border: #2b2836;
+  --text: #eeeaf5;
+  --text-dim: #a49cb2;
+  --accent: #bd91ff;
+  --accent-dark: #6b42a6;
+  --danger: #ff7a7a;
+  --ok: #8bd8b5;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  width: 420px;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 "Segoe UI", Inter, system-ui, sans-serif;
+}
+
+.popup { padding: 14px; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+header img { width: 34px; height: 34px; border-radius: 9px; }
+
+h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+h1 span {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-dim);
+  letter-spacing: 0;
+}
+
+main > section { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 11px; padding: 11px; margin-bottom: 10px; }
+
+.toggle,
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+
+.toggle + .field,
+.field + .field { border-top: 1px solid var(--border); }
+
+.toggle-label { flex: 1; }
+
+.toggle-label strong { display: block; font-weight: 600; }
+
+.toggle-label small { display: block; color: var(--text-dim); font-size: 10.5px; line-height: 1.45; }
+
+.switch { position: relative; flex: 0 0 auto; width: 38px; height: 21px; }
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; border: 1px solid var(--border); background: #2a2733; transition: background .16s, border-color .16s; }
+.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #ded8ea; transition: transform .16s; }
+.switch input:checked + span { background: var(--accent-dark); border-color: var(--accent); }
+.switch input:checked + span::after { transform: translateX(17px); background: #fff; }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 11px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+button:hover { border-color: var(--accent-dark); background: #262333; }
+
+button.primary { background: var(--accent-dark); border-color: var(--accent); }
