@@ -226,7 +226,7 @@ test("concurrent external metric checks deduplicate calls and protect API creden
   for (const [pathname, count] of requestCounts) assert.equal(count, 1, pathname);
 
   const trackerOptions = [...requestOptions.entries()].find(([key]) => key.startsWith("twitchtracker.com/"))?.[1];
-  const authenticatedOptions = [...requestOptions.entries()].filter(([pathname]) =>
+  const authenticatedOptions = [...requestOptions.entries()].filter(([key]) =>
     key.includes("/api/v2/channels/") || key.includes("/streams-extra/")
   ).map(([, options]) => options);
   assert.equal(trackerOptions?.redirect, "follow");
