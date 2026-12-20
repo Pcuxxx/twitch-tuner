@@ -144,7 +144,17 @@
     }
     if (Object.prototype.hasOwnProperty.call(pendingStorageValues, CHANNEL_STATUS_KEY)) {
       state.channelStatuses = normalizeChannelStatuses(pendingStorageValues[CHANNEL_STATUS_KEY]);
-      renderChannels();
+      const statusLabels = new Map(state.workspace.channels.map((channel) => {
+        const status = state.channelStatuses[normalizeChannel(channel.name)];
+        const label = status?.updatedAt
+          ? status.isLive ? "Последний статус: эфир" : "Последний статус: не в эфире"
+          : channel.group ? "Группа: " + channel.group : "Личный список";
+        return [normalizeChannel(channel.name), label];
+      }));
+      document.querySelectorAll("[data-channel-status]").forEach((node) => {
+        const label = statusLabels.get(normalizeChannel(node.dataset.channelStatus));
+        if (label !== undefined) node.textContent = label;
+      });
     }
     if (Object.prototype.hasOwnProperty.call(pendingStorageValues, PLAYER_HISTORY_KEY)) {
       state.playerHistory = normalizePlayerHistory(pendingStorageValues[PLAYER_HISTORY_KEY]);
@@ -357,7 +367,9 @@
       const statusLabel = status && status.updatedAt
         ? status.isLive ? "Последний статус: эфир" : "Последний статус: не в эфире"
         : channel.group ? "Группа: " + channel.group : "Личный список";
-      identity.append(link, create("div", "data-meta", statusLabel));
+      const statusNode = create("div", "data-meta", statusLabel);
+      statusNode.dataset.channelStatus = channel.name;
+      identity.append(link, statusNode);
 
       const groupWrap = create("div", "channel-extra");
       groupWrap.append(create("label", "field-label", "Группа"));
