@@ -307,16 +307,23 @@ test("slow browser notifications do not block observation saves from another Twi
   assert.equal(harness.notificationCalls.length, 1, "live notification should be requested");
 
   const secondSave = harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("beta")] });
-  const secondResult = await Promise.race([
-    secondSave,
-    new Promise((resolve) => setTimeout(() => resolve(null), 200))
-  ]);
+  let secondSavedBeforeNotificationRelease = false;
+  try {
+    const secondResult = await Promise.race([
+      secondSave.then((result) => ({ completed: true, result })),
+      new Promise((resolve) => setTimeout(() => resolve({ completed: false }), 200))
+    ]);
+    secondSavedBeforeNotificationRelease = Boolean(secondResult.completed && secondResult.result?.ok);
+  } finally {
+    // Always release the held API promise so a failing regression test cannot
+    // leave the first background message waiting until its timeout.
+    harness.releaseNotifications();
+  }
 
-  harness.releaseNotifications();
-  const firstResult = await firstSave;
-  const finalSecondResult = secondResult || await secondSave;
-
+  const [firstResult, secondResult] = await Promise.all([firstSave, secondSave]);
   assert.equal(firstResult?.ok, true);
-  assert.ok(finalSecondResult?.ok, "second tab save should complete while notification is still pending");
+  assert.equal(secondResult?.ok, true);
+  assert.equal(secondSavedBeforeNotificationRelease, true,
+    "second tab save must complete before the pending browser notification resolves");
   assert.ok(harness.state.tt_observations_v1.some((item) => item.channel === "beta"));
 });
