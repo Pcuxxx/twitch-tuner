@@ -17,7 +17,9 @@
   const RESERVED_PATHS = new Set([
     "directory", "downloads", "jobs", "settings", "subscriptions",
     "inventory", "wallet", "friends", "videos", "search", "p",
-    "turbo", "drops", "following", "about", "login", "signup"
+    "turbo", "drops", "following", "about", "login", "signup",
+    "browse", "clip", "clips", "moderator", "moderation", "creator-dashboard",
+    "directory", "settings", "subscriptions", "collections", "downloads"
   ]);
 
   function normalizeChannel(value) {
@@ -79,6 +81,23 @@
     return link?.textContent?.trim() || "";
   }
 
+  function readSocialLinks() {
+    const allowed = /(^|\.)(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com|discord\.gg|discord\.com)$/i;
+    const root = document.querySelector("main") || document.body;
+    const links = [];
+    for (const anchor of root.querySelectorAll("a[href]")) {
+      try {
+        const url = new URL(anchor.href);
+        const host = url.hostname.replace(/^www\./i, "").toLowerCase();
+        if (!allowed.test(host) || links.some((item) => item.url === url.href)) continue;
+        const label = (anchor.textContent || "").trim() || host;
+        links.push({ label: label.slice(0, 40), url: url.href });
+        if (links.length >= 8) break;
+      } catch (_) {}
+    }
+    return links;
+  }
+
   function readChannelPage() {
     const channel = channelFromPath();
     if (!channel) return null;
@@ -100,6 +119,7 @@
       viewerCount,
       isLive,
       statusKnown: liveKnown,
+      socialLinks: readSocialLinks(),
       capturedAt: Date.now(),
       sourcePath: location.pathname
     };
