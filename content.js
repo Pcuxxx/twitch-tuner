@@ -233,23 +233,13 @@
     if (event.target instanceof HTMLVideoElement) stopPreviewVideo(event.target);
   }
 
-  function handlePreviewPointerOver(event) {
-    if (!settings.enabled || !settings.disablePreviews || !(event.target instanceof Element)) return;
-    const card = event.target.closest("[data-a-target='preview-card'],[data-a-target='side-nav-card'],.side-nav-card,article");
-    if (!card || card.closest(".video-player,.persistent-player")) return;
-    if (event.relatedTarget instanceof Node && card.contains(event.relatedTarget)) return;
-    card.querySelectorAll("video").forEach(stopPreviewVideo);
-  }
-
   function syncPreviewListeners() {
     const shouldAttach = Boolean(settings.enabled && settings.disablePreviews);
     if (shouldAttach && !previewListenersAttached) {
       document.addEventListener("play", handlePreviewPlay, true);
-      document.addEventListener("pointerover", handlePreviewPointerOver, { capture: true, passive: true });
       previewListenersAttached = true;
     } else if (!shouldAttach && previewListenersAttached) {
       document.removeEventListener("play", handlePreviewPlay, true);
-      document.removeEventListener("pointerover", handlePreviewPointerOver, true);
       previewListenersAttached = false;
     }
   }
