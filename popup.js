@@ -23,15 +23,19 @@ const DEFAULTS = {
   highlightedUsers: "",
   mutedWords: "",
   highlightedWords: "",
-  hideRepeatedMessages: false
+  hideRepeatedMessages: false,
+  viewerComparisonEnabled: true,
+  streamsChartsClientId: "",
+  streamschartsToken: "",
+  streamsChartsRefreshMinutes: 360
 };
 
 const CHECKBOX_IDS = [
   "enabled", "disableChat", "hideSidebar", "hideRecommendations", "hideCategories",
   "disablePreviews", "reduceAnimations", "pauseWhenHidden", "freezeProtection",
-  "autoReloadOnFreeze", "autoQualityGuard", "chatCompact", "chatHideBadges", "chatHideAvatars", "hideRepeatedMessages"
+  "autoReloadOnFreeze", "autoQualityGuard", "chatCompact", "chatHideBadges", "chatHideAvatars", "hideRepeatedMessages", "viewerComparisonEnabled"
 ];
-const TEXT_IDS = ["hiddenChannels", "mutedUsers", "highlightedUsers", "mutedWords", "highlightedWords"];
+const TEXT_IDS = ["hiddenChannels", "mutedUsers", "highlightedUsers", "mutedWords", "highlightedWords", "streamsChartsClientId", "streamschartsToken"];
 const $ = (id) => document.getElementById(id);
 let saveQueue = Promise.resolve();
 let textSaveTimer = 0;
@@ -62,6 +66,9 @@ async function exportSettingsBackup() {
   try {
     await saveQueue;
     const settings = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
+    // API credentials stay in this browser profile and are never written to backup files.
+    settings.streamsChartsClientId = "";
+    settings.streamschartsToken = "";
     const backup = {
       format: SETTINGS_BACKUP_FORMAT,
       schemaVersion: SETTINGS_BACKUP_SCHEMA,
@@ -78,7 +85,7 @@ async function exportSettingsBackup() {
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTransferStatus("Файл настроек сохранён. Теперь можно удалить тестовую версию и установить сборку из Edge Add-ons.");
+    setTransferStatus("Файл настроек сохранён. API-ключи Streams Charts остались только в этом профиле браузера.");
   } catch (error) {
     console.error("Twitch Tuner: не удалось экспортировать настройки.", error);
     setTransferStatus("Не удалось сохранить файл настроек. Попробуй ещё раз.", true);
@@ -180,7 +187,12 @@ function getControlsSettings() {
     highlightedUsers: $("highlightedUsers").value.slice(0, 2000),
     mutedWords: $("mutedWords").value.slice(0, 2000),
     highlightedWords: $("highlightedWords").value.slice(0, 2000),
-    hideRepeatedMessages: $("hideRepeatedMessages").checked
+    hideRepeatedMessages: $("hideRepeatedMessages").checked,
+    viewerComparisonEnabled: $("viewerComparisonEnabled").checked,
+    streamsChartsClientId: $("streamsChartsClientId").value.trim().slice(0, 200),
+    streamschartsToken: $("streamschartsToken").value.trim().slice(0, 500),
+    streamsChartsRefreshMinutes: [360, 720, 1440].includes(Number($("streamsChartsRefreshMinutes").value))
+      ? Number($("streamsChartsRefreshMinutes").value) : 360
   };
 }
 
@@ -200,6 +212,7 @@ function paint(settings) {
   }
   for (const id of TEXT_IDS) $(id).value = merged[id] || "";
   $("quality").value = merged.quality || "auto";
+  $("streamsChartsRefreshMinutes").value = String([360, 720, 1440].includes(Number(merged.streamsChartsRefreshMinutes)) ? Number(merged.streamsChartsRefreshMinutes) : 360);
   $("chatFontSize").value = String(Math.min(18, Math.max(11, Number(merged.chatFontSize) || 13)));
   $("chatFontSizeValue").textContent = `${$("chatFontSize").value} px`;
   $("autoReloadOnFreeze").disabled = !merged.freezeProtection;
@@ -604,6 +617,7 @@ function bindUiEvents() {
   $("extensionVersion").textContent = `v${chrome.runtime.getManifest().version}`;
   CHECKBOX_IDS.forEach((id) => $(id).addEventListener("change", () => queueSave()));
   $("quality").addEventListener("change", () => queueSave());
+  $("streamsChartsRefreshMinutes").addEventListener("change", () => queueSave());
   $("chatFontSize").addEventListener("input", () => queueSave({ delayed: true }));
   $("chatFontSize").addEventListener("change", () => queueSave());
   TEXT_IDS.forEach((id) => $(id).addEventListener("input", () => queueSave({ delayed: true })));
