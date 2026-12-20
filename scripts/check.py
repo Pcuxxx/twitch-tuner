@@ -46,7 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
-        "tests/background-api.test.js", "tests/emotes.test.js",
+        "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -173,6 +173,12 @@ def main() -> None:
     workspace_missing = sorted(workspace_referenced - set(workspace_ids))
     if workspace_missing:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
+    for marker in ("normalizeWorkspaceChannels", "normalizeSamples", "normalizePlayerHistory",
+                   "normalizeChannelStatuses", "handleStorageChanges",
+                   "chrome.storage.onChanged.addListener(handleStorageChanges)",
+                   "requestAnimationFrame(flushStorageRefresh)", "dataset.channelStatus"):
+        if marker not in workspace_js:
+            fail("В рабочей панели отсутствует защита/синхронизация данных: " + marker)
 
     emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
     for marker in ("tt_emote_engine_cache_v1", "api.7tv.app/v3/emote-sets/global",
