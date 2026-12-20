@@ -448,30 +448,68 @@ async function saveWorkspaceObservations(rawSamples) {
     else samples.push(observation);
 
     if (observation.type !== "channel" || !observation.statusKnown) continue;
-    const previous = statuses[observation.channel];
-    const isTransitionToLive = previous && previous.isLive === false && observation.isLive === true;
-    statuses[observation.channel] = { isLive: observation.isLive, updatedAt: observation.capturedAt };
+    const previous = statuses[observation.channel] || null;
+    const isTransitionToLive = Boolean(previous && previous.isLive === false && observation.isLive === true);
+    const saved = savedChannels.find((item) => safeChannelName(item?.name) === observation.channel);
+    const notificationsAllowed = Boolean(saved && saved.notify !== false && workspace.notificationsEnabled !== false);
 
-    if (isTransitionToLive && workspace.notificationsEnabled !== false) {
-      const saved = savedChannels.find((item) =>
-        safeChannelName(item?.name) === observation.channel && item.notify !== false
-      );
-      if (saved && chrome.notifications?.create) {
-        try {
-          await chrome.notifications.create("tt-live-" + observation.channel, {
-            type: "basic",
-            iconUrl: "icons/icon128.png",
-            title: "Канал вышел в эфир",
-            message: observation.channel + " начал трансляцию в Twitch.",
-            contextMessage: observation.title || "Twitch Tuner"
-          });
-        } catch (_) {
-          // Browser-level notification failures must not break data collection.
-        }
+    const sendChannelNotification = async (kind, title, message) => {
+      if (!notificationsAllowed || !chrome.notifications?.create) return;
+      try {
+        await chrome.notifications.create("tt-" + kind + "-" + observation.channel, {
+          type: "basic",
+          iconUrl: "icons/icon128.png",
+          title,
+          message,
+          contextMessage: observation.title || "Twitch Tuner"
+        });
+      } catch (_) {
+        // Browser-level notification failures must not break data collection.
+      }
+    };
+
+    const nextStatus = {
+      ...(previous || {}),
+      isLive: observation.isLive,
+      viewerCount: observation.viewerCount,
+      category: observation.category || (previous?.category || ""),
+      updatedAt: observation.capturedAt
+    };
+
+    if (notificationsAllowed && isTransitionToLive) {
+      await sendChannelNotification("live", "Канал вышел в эфир", observation.channel + " начал трансляцию в Twitch.");
+    } else if (notificationsAllowed && observation.isLive && previous?.isLive === true) {
+      if (previous.category && observation.category && previous.category !== observation.category) {
+        await sendChannelNotification("category", "Стример сменил категорию",
+          observation.channel + ": " + previous.category + " → " + observation.category);
+      }
+
+      const oldViewers = Number(previous.viewerCount);
+      const newViewers = Number(observation.viewerCount);
+      const delta = newViewers - oldViewers;
+      const growthPercent = oldViewers > 0 ? delta / oldViewers : 0;
+      const growthCooldownPassed = !previous.growthNotifiedAt ||
+        observation.capturedAt - previous.growthNotifiedAt >= 6 * 60 * 60 * 1000;
+      if (Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
+          oldViewers > 0 && delta >= 100 && growthPercent >= 0.3 && growthCooldownPassed) {
+        await sendChannelNotification("growth", "Аудитория заметно выросла",
+          observation.channel + ": +" + Math.round(growthPercent * 100) + "% (+" + delta.toLocaleString("ru-RU") + " зрителей).");
+        nextStatus.growthNotifiedAt = observation.capturedAt;
+      }
+
+      const threshold = Math.round(Number(saved?.viewerThreshold) || 0);
+      const thresholdAlreadyNotified = previous.thresholdNotifiedFor === threshold &&
+        observation.capturedAt - (previous.thresholdNotifiedAt || 0) < 6 * 60 * 60 * 1000;
+      if (threshold > 0 && Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
+          oldViewers < threshold && newViewers >= threshold && !thresholdAlreadyNotified) {
+        await sendChannelNotification("threshold", "Канал достиг заданной аудитории",
+          observation.channel + " достиг " + threshold.toLocaleString("ru-RU") + " зрителей.");
+        nextStatus.thresholdNotifiedFor = threshold;
+        nextStatus.thresholdNotifiedAt = observation.capturedAt;
       }
     }
 
-    const saved = savedChannels.find((item) => safeChannelName(item?.name) === observation.channel);
+    statuses[observation.channel] = nextStatus;
     if (saved) saved.lastStatus = observation.isLive ? "live" : "offline";
   }
 
@@ -500,7 +538,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 if (chrome.notifications?.onClicked) {
   chrome.notifications.onClicked.addListener((notificationId) => {
-    const match = String(notificationId).match(/^tt-live-([a-z0-9_]{2,25})$/);
+    const match = String(notificationId).match(/^tt-(?:live|growth|category|threshold)-([a-z0-9_]{2,25})$/);
     if (match) chrome.tabs.create({ url: "https://www.twitch.tv/" + match[1] });
   });
 }
