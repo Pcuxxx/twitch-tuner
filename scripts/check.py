@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import zipfile
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -77,8 +78,15 @@ def main() -> None:
         fail("Не найдена безопасная система экспорта и импорта настроек")
     if manifest.get("optional_host_permissions"):
         fail("Store package не должен запрашивать необязательный доступ к GitHub API")
+    if "activeTab" in (manifest.get("permissions") or []):
+        fail("В manifest остался неиспользуемый activeTab")
     if "api.github.com" in popup_js or "chrome.permissions.request" in popup_js:
         fail("В store build остался ручной загрузчик обновлений вместо Edge Add-ons")
+    privacy = ROOT / "PRIVACY.md"
+    if not privacy.is_file():
+        fail("Отсутствует privacy policy для Edge Add-ons")
+    if not (ROOT / "STORE_SUBMISSION_RU.md").is_file():
+        fail("Отсутствуют материалы листинга Edge Add-ons")
 
     if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js:
         fail("Автообновление состояния плеера должно работать с интервалом 3 секунды")
@@ -90,13 +98,32 @@ def main() -> None:
     if "RESOURCE_METRICS_CACHE_MS = 10000" not in content_js or ".slice(-250)" not in content_js:
         fail("Resource Timing диагностика должна кешироваться и ограничивать размер выборки")
 
-    for script in ("background.js", "content.js", "popup.js"):
+    for script in ("background.js", "content.js", "popup.js", "scripts/publish-edge-addons.mjs"):
         try:
             subprocess.run(["node", "--check", str(ROOT / script)], check=True, capture_output=True, text=True)
         except FileNotFoundError:
             fail("Для проверки JavaScript нужен Node.js")
         except subprocess.CalledProcessError as exc:
             fail(f"Синтаксическая ошибка в {script}: {exc.stderr.strip()}")
+
+    # Build and inspect the Store ZIP: manifest.json must be at the archive root.
+    try:
+        subprocess.run([sys.executable, str(ROOT / "scripts/package_store.py")], check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        fail(f"Не удалось собрать ZIP для Edge Add-ons: {exc.stderr.strip()}")
+    store_zip = ROOT / "dist" / f"Twitch-Tuner-Edge-Addons-v{version}.zip"
+    try:
+        with zipfile.ZipFile(store_zip) as archive:
+            names = set(archive.namelist())
+            if "manifest.json" not in names or any(name.startswith("Twitch-Tuner/") for name in names):
+                fail("В ZIP для Edge Add-ons manifest.json должен находиться в корне")
+            zipped_manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+            if zipped_manifest.get("version") != version:
+                fail("Версия в ZIP для Edge Add-ons не совпадает с manifest.json")
+            if zipped_manifest.get("optional_host_permissions"):
+                fail("ZIP для Edge Add-ons содержит необязательное разрешение")
+    except (OSError, zipfile.BadZipFile, KeyError) as exc:
+        fail(f"Не удалось проверить ZIP для Edge Add-ons: {exc}")
 
     if not (ROOT / "README.md").is_file():
         fail("Отсутствует README.md")
