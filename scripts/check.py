@@ -152,21 +152,21 @@ def main() -> None:
     if workspace_duplicates:
         fail(f"Повторяются ID рабочей панели: {', '.join(workspace_duplicates)}")
     workspace_js = (ROOT / "workspace.js").read_text(encoding="utf-8")
-    workspace_referenced = set(re.findall(r'byId\\(["\\']([^"\\']+)["\\']\\)', workspace_js))
+    workspace_referenced = set(re.findall(r'byId\(["\']([^"\']+)["\']\)', workspace_js))
     workspace_missing = sorted(workspace_referenced - set(workspace_ids))
     if workspace_missing:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
 
     features_js = (ROOT / "features.js").read_text(encoding="utf-8")
     for marker in ("TT_OPEN_MULTIVIEW", "TT_GET_PAGE_SNAPSHOT", "TT_SAVE_OBSERVATIONS",
-                   "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \\"lazy\\""):
+                   "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \"lazy\""):
         if marker not in features_js:
             fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
     for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
                    "chrome.notifications.create", "isTransitionToLive"):
         if marker not in background_js:
             fail(f"В фоне отсутствует локальная аналитика или уведомления: {marker}")
-    for marker in ("Twitch Tuner / Multiview", "player.twitch.tv", "muted: \\"true\\""):
+    for marker in ("Twitch Tuner / Multiview", "player.twitch.tv", "muted: \"true\""):
         if marker not in features_js:
             fail(f"Не найдена реализация Multiview: {marker}")
 
