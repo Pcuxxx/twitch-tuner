@@ -46,7 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
-        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js",
+        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js", "tests/features.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -210,6 +210,9 @@ def main() -> None:
                    "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \"lazy\""):
         if marker not in features_js:
             fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
+    if ("new WeakMap()" not in features_js or "getCardContainer(anchor, cardCache)" not in features_js or
+        "readCardText(card)" not in features_js or "cardTextCache" not in features_js):
+        fail("Радар должен переиспользовать найденные DOM-контейнеры в рамках одного прохода")
     if "decodePathSegment" not in features_js:
         fail("Обработка URL-категорий должна безопасно переживать некорректный percent-encoding")
     for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
