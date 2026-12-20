@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-EXCLUDE_DIRS = {".git", ".github", "dist", "scripts", "tests", "node_modules"}
+EXCLUDE_DIRS = {".git", ".github", "dist", "scripts", "tests", "node_modules", "store-assets"}
 EXCLUDE_FILES = {".gitignore", ".editorconfig"}
 
 
