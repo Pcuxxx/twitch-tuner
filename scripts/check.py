@@ -210,7 +210,8 @@ def main() -> None:
                    "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \"lazy\""):
         if marker not in features_js:
             fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
-    if "new WeakMap()" not in features_js or "getCardContainer(anchor, cardCache)" not in features_js:
+    if ("new WeakMap()" not in features_js or "getCardContainer(anchor, cardCache)" not in features_js or
+        "readCardText(card)" not in features_js or "cardTextCache" not in features_js):
         fail("Радар должен переиспользовать найденные DOM-контейнеры в рамках одного прохода")
     if "decodePathSegment" not in features_js:
         fail("Обработка URL-категорий должна безопасно переживать некорректный percent-encoding")
