@@ -216,6 +216,14 @@ def main() -> None:
                    "chrome.notifications.create", "isTransitionToLive"):
         if marker not in background_js:
             fail(f"В фоне отсутствует локальная аналитика или уведомления: {marker}")
+    if "dispatchWorkspaceNotifications" not in background_js or "pendingNotifications" not in background_js:
+        fail("Уведомления должны отправляться отдельно от транзакции записи наблюдений")
+    observation_saver_start = background_js.find("async function saveWorkspaceObservations")
+    observation_saver_end = background_js.find("\nchrome.runtime.onMessage.addListener", observation_saver_start)
+    if observation_saver_start < 0 or observation_saver_end < 0:
+        fail("Не найдена граница транзакции сохранения наблюдений")
+    if "await chrome.notifications.create" in background_js[observation_saver_start:observation_saver_end]:
+        fail("Запись наблюдений не должна ждать отображения браузерного уведомления")
     for marker in ("Twitch Tuner / Multiview", "player.twitch.tv", "muted: \"true\""):
         if marker not in features_js:
             fail(f"Не найдена реализация Multiview: {marker}")
