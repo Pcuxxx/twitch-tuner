@@ -444,7 +444,7 @@ function schedulePlayerPolling() {
 function startPlayerPolling() {
   if (playerPopupClosing) return;
   stopPlayerPolling();
-  if (!currentPageIsTwitch || document.visibilityState !== "visible") return;
+  if (!currentPageIsTwitch || document.visibilityState !== "visible" || !["home", "video"].includes(activePopupTab)) return;
   refreshDiagnostics({ silent: true }).finally(schedulePlayerPolling);
 }
 
