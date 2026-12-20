@@ -305,6 +305,9 @@ test("slow browser notifications do not block observation saves from another Twi
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
   assert.equal(harness.notificationCalls.length, 1, "live notification should be requested");
+  assert.ok(harness.state.tt_observations_v1.some((item) => item.channel === "alpha"),
+    "the first observation must already be persisted while its notification is pending");
+  assert.equal(harness.state.tt_channel_status_v1.alpha.isLive, true);
 
   const secondSave = harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("beta")] });
   let secondSavedBeforeNotificationRelease = false;
