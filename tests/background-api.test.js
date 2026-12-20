@@ -256,4 +256,5 @@ test("changing external API settings invalidates in-flight request identity", as
   assert.equal(firstResult?.ok, true);
   assert.equal(secondResult?.ok, true);
   assert.equal(fetchCount, 2);
+  assert.equal(harness.local["tt:viewer-metrics:tracker:example_channel"]?.data?.value, 102);
 });
