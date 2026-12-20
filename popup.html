@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twitch Tuner</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app" aria-busy="true">
+    <header class="topbar">
+      <img class="brand-mark" src="icons/icon48.png" alt="" aria-hidden="true">
+      <div class="brand-copy">
+        <div class="eyebrow">EDGE EXTENSION <span>·</span> CONTROL CENTER</div>
+        <h1>Twitch <span>Tuner</span></h1>
+        <p>Настройка видео, интерфейса и чата Twitch</p>
+      </div>
+      <label class="master-switch" title="Включить или отключить оптимизации">
+        <input id="enabled" type="checkbox" aria-label="Включить Twitch Tuner">
+        <span class="switch-ui"></span>
+      </label>
+    </header>
+
+    <section class="status-row" aria-live="polite">
+      <span class="status-indicator" id="statusDot"></span>
+      <span class="status-copy"><b id="statusText">Загружаю настройки…</b><small id="pageStatus">Открой трансляцию Twitch</small></span>
+      <span class="version" id="extensionVersion">v1.3.3</span>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Разделы настроек">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="home">Обзор</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="video">Видео</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="chat">Чат</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="layout">Интерфейс</button>
+    </nav>
+
+    <section class="tab-panel active" data-panel="home" role="tabpanel">
+      <div class="section-intro">
+        <div><span class="eyebrow">QUICK SETUP</span><h2>Профиль работы</h2></div>
+        <span class="micro-note">Меняет настройки одним действием</span>
+      </div>
+      <div class="presets" aria-label="Профили оптимизации">
+        <button class="preset" data-preset="balanced" type="button">
+          <span class="preset-symbol">◒</span><span><b>Баланс</b><small>Без потери функций</small></span>
+        </button>
+        <button class="preset" data-preset="lite" type="button">
+          <span class="preset-symbol mint">⌁</span><span><b>Лёгкий</b><small>Чат и лишнее отключены</small></span>
+        </button>
+        <button class="preset" data-preset="video" type="button">
+          <span class="preset-symbol">▶</span><span><b>Только видео</b><small>Чат и лишнее отключены</small></span>
+        </button>
+      </div>
+
+      <div class="section-intro compact-intro">
+        <div><span class="eyebrow">LIVE TELEMETRY</span><h2>Состояние плеера</h2></div>
+        <button class="inline-button" id="refreshHome" type="button">Обновить ↻</button>
+      </div>
+      <div class="metric-grid">
+        <article class="metric-card"><span>Разрешение</span><strong id="homeResolution">—</strong><small>Текущий видеопоток</small></article>
+        <article class="metric-card"><span>Пропуски кадров</span><strong id="homeDrops">—</strong><small id="homeDropRate">Нет замера</small></article>
+        <article class="metric-card"><span>Буфер</span><strong id="homeBuffer">—</strong><small>Секунд впереди</small></article>
+        <article class="metric-card"><span>Состояние</span><strong class="state-value" id="homeState">Не проверено</strong><small id="homeFPS">Ожидает замера</small></article>
+      </div>
+      <div class="notice-line"><span class="notice-icon">i</span><p>Показатели читаются из браузерного видеоплеера. Расширение не может принудительно разогнать декодер или исправить плохое соединение, но поможет определить причину и выбрать подходящее качество.</p></div>
+      <div class="home-actions">
+        <button class="primary-button" id="openVideoTab" type="button">Открыть диагностику видео <span>↗</span></button>
+        <span class="save-state" id="saveState">Настройки применяются автоматически</span>
+      </div>
+    </section>
+
+    <section class="tab-panel" data-panel="video" role="tabpanel" hidden>
+      <div class="section-intro">
+        <div><span class="eyebrow">PLAYER HEALTH</span><h2>Видео и производительность</h2></div>
+        <span class="micro-note" id="playerStateBadge">Ожидает проверки</span>
+      </div>
+      <div class="metric-grid metrics-large">
+        <article class="metric-card"><span>Разрешение</span><strong id="metricResolution">—</strong><small>Ширина × высота</small></article>
+        <article class="metric-card"><span>FPS</span><strong id="metricFPS">—</strong><small>Оценка по кадрам</small></article>
+        <article class="metric-card"><span>Пропущено</span><strong id="metricDrops">—</strong><small id="metricDropRate">За всю сессию</small></article>
+        <article class="metric-card"><span>Буфер</span><strong id="metricBuffer">—</strong><small>Запас видео, секунд</small></article>
+      </div>
+      <div class="action-row">
+        <button class="primary-button" id="refreshDiagnostics" type="button">Снять показатели <span>↻</span></button>
+        <button class="secondary-button" id="recoverPlayer" type="button">Восстановить плеер</button>
+      </div>
+      <p class="inline-status" id="playerStatus" aria-live="polite">Замер выполняется только по запросу и при проверке зависаний.</p>
+
+      <div class="subsection-heading"><h3>Сеть и Twitch-сервисы</h3><span class="micro-note">Без постоянных запросов</span></div>
+      <button class="secondary-button full-button" id="runNetworkTest" type="button">Запустить сетевую проверку</button>
+      <div class="network-grid">
+        <article class="network-card"><span>Twitch Web</span><strong id="pingTwitch">—</strong><small>Полное HTTP-время</small></article>
+        <article class="network-card"><span>Media CDN · TTFB</span><strong id="pingMedia">Н/Д</strong><small id="mediaDetails">По уже выполненным запросам</small></article>
+        <article class="network-card"><span>Browser RTT</span><strong id="pingBrowserRtt">Н/Д</strong><small>Оценка браузера, не ping Twitch</small></article>
+        <article class="network-card"><span>Chat WS</span><strong id="pingChat">Н/Д</strong><small>Нет публичного ping API</small></article>
+      </div>
+      <p class="diagnostic-note" id="networkNote">Twitch Web — время HTTP-запроса. CDN TTFB доступен только если Twitch раскрывает тайминги браузеру. Browser RTT — общая оценка соединения, а не адресный замер; для Chat WS нет надёжного публичного ping API.</p>
+
+      <div class="subsection-heading"><h3>Качество трансляции</h3><span class="micro-note">Ручное применение</span></div>
+      <label class="field-label" for="quality">Выбрать качество</label>
+      <div class="quality-row">
+        <select id="quality">
+          <option value="auto">Авто · Twitch решает сам</option>
+          <option value="source">Source · максимум</option>
+          <option value="2160p">2160p · 4K</option>
+          <option value="1440p">1440p · 2K</option>
+          <option value="1080p60">1080p60</option>
+          <option value="720p60">720p60</option>
+          <option value="480p">480p</option>
+        </select>
+        <button class="apply-button" id="applyQuality" type="button">Применить</button>
+      </div>
+      <p class="inline-status" id="qualityHelp">При частых пропусках кадров попробуй снизить качество. При большом буфере проблема чаще связана с декодированием, а при малом — с сетью или CDN.</p>
+
+      <div class="subsection-heading"><h3>Оптимизация плеера</h3></div>
+      <label class="setting-row"><span class="setting-icon">▧</span><span class="setting-copy"><b>Отключать видео-превью</b><small>Останавливает ролики в карточках каналов</small></span><input class="toggle" id="disablePreviews" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">↻</span><span class="setting-copy"><b>Защита от зависаний</b><small>Проверяет движение видео и кадров во время просмотра</small></span><input class="toggle" id="freezeProtection" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">⟳</span><span class="setting-copy"><b>Автоперезагрузка при сбое</b><small>Только после неудачного восстановления; выключено по умолчанию</small></span><input class="toggle" id="autoReloadOnFreeze" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">Ⅱ</span><span class="setting-copy"><b>Пауза в скрытой вкладке</b><small>Останавливает эфир, когда вкладка не видна</small></span><input class="toggle" id="pauseWhenHidden" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">⌁</span><span class="setting-copy"><b>Сократить анимации Twitch</b><small>Убирает часть визуальных переходов, не трогая плеер</small></span><input class="toggle" id="reduceAnimations" type="checkbox"></label>
+      <label class="setting-row quality-guard-row"><span class="setting-icon">▾</span><span class="setting-copy"><b>Автоснижение качества при потерях</b><small>Экспериментально: снижает на один шаг после 3 последовательных замеров (~15–20 секунд) с потерями от 8%. Никогда не повышает обратно.</small></span><input class="toggle" id="autoQualityGuard" type="checkbox"></label>
+    </section>
+
+    <section class="tab-panel" data-panel="chat" role="tabpanel" hidden>
+      <div class="section-intro">
+        <div><span class="eyebrow">CHAT TOOLKIT</span><h2>Чат трансляции</h2></div>
+        <span class="micro-note" id="chatStateBadge">Проверка по запросу</span>
+      </div>
+      <div class="chat-status-card">
+        <div class="chat-status-icon">▣</div><div class="status-copy"><b id="chatConnectionStatus">Чат не проверен</b><small id="chatConnectionHint">Локальные фильтры не отключают соединение с чатом</small></div>
+        <button class="inline-button" id="checkChat" type="button">Проверить</button>
+      </div>
+      <label class="setting-row danger-row"><span class="setting-icon">◌</span><span class="setting-copy"><b>Полностью отключить чат</b><small>Скрыть панель и блокировать новые IRC-подключения; уже открытый чат отключится после обновления страницы</small></span><input class="toggle" id="disableChat" type="checkbox"></label>
+      <div class="subsection-heading"><h3>Внешний вид</h3><span class="micro-note">Применяется сразу</span></div>
+      <label class="setting-row"><span class="setting-icon">≡</span><span class="setting-copy"><b>Компактная лента</b><small>Меньше вертикальные отступы между сообщениями</small></span><input class="toggle" id="chatCompact" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">◇</span><span class="setting-copy"><b>Скрыть бейджи</b><small>Убирает значки рядом с именами</small></span><input class="toggle" id="chatHideBadges" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">◉</span><span class="setting-copy"><b>Скрыть аватары</b><small>Оставляет больше места под сообщения</small></span><input class="toggle" id="chatHideAvatars" type="checkbox"></label>
+      <div class="range-row"><label for="chatFontSize">Размер текста чата <output id="chatFontSizeValue">13 px</output></label><input id="chatFontSize" type="range" min="11" max="18" step="1" value="13"></div>
+
+      <div class="subsection-heading"><h3>Фильтры и подсветка</h3><span class="micro-note">Работают локально</span></div>
+      <label class="field-label" for="mutedUsers">Игнорировать пользователей</label>
+      <textarea id="mutedUsers" rows="2" maxlength="2000" placeholder="например: spam_bot, user123"></textarea>
+      <label class="field-label" for="highlightedUsers">Подсвечивать пользователей</label>
+      <textarea id="highlightedUsers" rows="2" maxlength="2000" placeholder="например: друзья, модераторы, streamers"></textarea>
+      <label class="field-label" for="mutedWords">Скрывать сообщения со словами</label>
+      <textarea id="mutedWords" rows="2" maxlength="2000" placeholder="слова или фразы через запятую"></textarea>
+      <label class="field-label" for="highlightedWords">Подсвечивать слова</label>
+      <textarea id="highlightedWords" rows="2" maxlength="2000" placeholder="например: !drop, giveaway, привет"></textarea>
+      <label class="setting-row"><span class="setting-icon">⟲</span><span class="setting-copy"><b>Скрывать повторные сообщения</b><small>Повтор одного текста от пользователя в течение 10 секунд</small></span><input class="toggle" id="hideRepeatedMessages" type="checkbox"></label>
+      <div class="notice-line"><span class="notice-icon">i</span><p>Фильтры работают только в твоём браузере. Они не удаляют сообщения на Twitch и не влияют на других зрителей. Если чат отключён полностью, инструменты чата приостановлены.</p></div>
+    </section>
+
+    <section class="tab-panel" data-panel="layout" role="tabpanel" hidden>
+      <div class="section-intro">
+        <div><span class="eyebrow">SITE CLEANUP</span><h2>Интерфейс Twitch</h2></div>
+        <span class="micro-note">Только явные изменения</span>
+      </div>
+      <label class="setting-row"><span class="setting-icon">☷</span><span class="setting-copy"><b>Скрыть боковую панель</b><small>Убирает список каналов слева</small></span><input class="toggle" id="hideSidebar" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">⌕</span><span class="setting-copy"><b>Скрыть рекомендации</b><small>Убирает рекомендательные блоки на страницах</small></span><input class="toggle" id="hideRecommendations" type="checkbox"></label>
+      <label class="setting-row"><span class="setting-icon">▦</span><span class="setting-copy"><b>Скрыть категории</b><small>Убирает карточки категорий в каталоге</small></span><input class="toggle" id="hideCategories" type="checkbox"></label>
+      <div class="subsection-heading"><h3>Фильтр каналов</h3><span class="micro-note">Скрывает карточки по имени</span></div>
+      <label class="field-label" for="hiddenChannels">Каналы, которые нужно скрыть</label>
+      <textarea id="hiddenChannels" rows="4" maxlength="2500" placeholder="shroud, xqc, pokimane"></textarea>
+      <p class="inline-status">Имена через запятую или с новой строки. Фильтр использует CSS-селекторы и не сканирует страницу циклически.</p>
+      <div class="subsection-heading"><h3>Сброс и состояние</h3></div>
+      <button class="secondary-button full-button" id="reset" type="button">Сбросить все настройки</button>
+      <p class="inline-status" id="layoutStatus">Сброс вернёт безопасные настройки по умолчанию.</p>
+    </section>
+
+    <section class="update-card" aria-label="Обновления расширения">
+      <div class="update-copy">
+        <b id="updateStatusTitle">Twitch Tuner v1.3.3</b>
+        <small id="updateStatus" aria-live="polite">Проверка обновлений запускается только по твоей кнопке.</small>
+      </div>
+      <div class="update-actions">
+        <button class="update-button" id="checkUpdates" type="button">Проверить</button>
+        <button class="update-button download" id="downloadUpdate" type="button" hidden>Скачать</button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div class="privacy-line"><span class="privacy-check">✓</span> Настройки локально · без аналитики и трекеров</div>
+      <span class="save-state" id="footerSaveState">Готово</span>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
