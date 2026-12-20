@@ -43,7 +43,7 @@ def main() -> None:
     if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail("Версия должна быть в формате X.Y.Z")
 
-    required = ["background.js", "content.js", "popup.html", "popup.js", "popup.css", "styles.css"]
+    required = ["background.js", "content.js", "page-bridge.js", "popup.html", "popup.js", "popup.css", "styles.css"]
     required += manifest.get("background", {}).values() if isinstance(manifest.get("background"), dict) else []
     for name in required:
         if isinstance(name, str) and not (ROOT / name).is_file():
@@ -80,6 +80,10 @@ def main() -> None:
         fail("Store package не должен запрашивать необязательный доступ к GitHub API")
     if "activeTab" in (manifest.get("permissions") or []):
         fail("В manifest остался неиспользуемый activeTab")
+    content_scripts = manifest.get("content_scripts") or []
+    main_bridge = next((entry for entry in content_scripts if entry.get("world") == "MAIN"), None)
+    if not main_bridge or "page-bridge.js" not in (main_bridge.get("js") or []):
+        fail("Прямое управление плеером должно выполняться отдельным MAIN-world скриптом")
     if "api.github.com" in popup_js or "chrome.permissions.request" in popup_js:
         fail("В store build остался ручной загрузчик обновлений вместо Edge Add-ons")
     privacy = ROOT / "PRIVACY.md"
@@ -88,8 +92,10 @@ def main() -> None:
     if not (ROOT / "STORE_SUBMISSION_RU.md").is_file():
         fail("Отсутствуют материалы листинга Edge Add-ons")
 
-    if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js:
-        fail("Автообновление состояния плеера должно работать с интервалом 3 секунды")
+    if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js or "HOME_REFRESH_INTERVAL_MS = 6000" not in popup_js:
+        fail("Диагностика должна обновляться раз в 3 секунды в разделе видео и раз в 6 секунд на главной")
+    if "activePopupTab" not in popup_js or '["home", "video"].includes(activePopupTab)' not in popup_js:
+        fail("Опрос должен останавливаться вне разделов обзора и видео")
     if "playerUpdatedAt" not in ids or "schedulePlayerPolling" not in popup_js:
         fail("В popup отсутствует индикатор или цикл автообновления состояния плеера")
     if "stopPlayerPolling" not in popup_js or 'window.addEventListener("pagehide"' not in popup_js:
@@ -97,8 +103,24 @@ def main() -> None:
     content_js = (ROOT / "content.js").read_text(encoding="utf-8")
     if "RESOURCE_METRICS_CACHE_MS = 10000" not in content_js or ".slice(-250)" not in content_js:
         fail("Resource Timing диагностика должна кешироваться и ограничивать размер выборки")
+    if "CHAT_QUEUE_LIMIT = 240" not in content_js or "CHAT_BATCH_SIZE = 60" not in content_js:
+        fail("Обработка чата должна использовать ограниченную пакетную очередь")
+    if "handlePreviewPointerOver" in content_js or 'addEventListener("pointerover"' in content_js:
+        fail("Отключение превью не должно использовать глобальный pointerover listener")
+    if "readFrameStats(video)" not in content_js:
+        fail("Отсутствует чтение кадров для диагностики")
+    if "gear.click()" in content_js or "player-settings-menu-item-quality" in content_js:
+        fail("Смена качества не должна открывать меню Twitch")
+    if 'requestPlayerBridge("set-quality"' not in content_js or 'requestPlayerBridge("get-qualities"' not in content_js:
+        fail("Смена качества должна обращаться к прямому player bridge")
+    bridge_js = (ROOT / "page-bridge.js").read_text(encoding="utf-8")
+    for marker in ("mediaPlayerInstance", "getQualities", "setQuality", "setAutoQualityMode", "__reactFiber$"):
+        if marker not in bridge_js:
+            fail(f"В page bridge отсутствует ожидаемый элемент API: {marker}")
+    if "store-update-card" in (ROOT / "popup.html").read_text(encoding="utf-8"):
+        fail("Popup не должен показывать неподключённый store update panel")
 
-    for script in ("background.js", "content.js", "popup.js", "scripts/publish-edge-addons.mjs"):
+    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "scripts/publish-edge-addons.mjs"):
         try:
             subprocess.run(["node", "--check", str(ROOT / script)], check=True, capture_output=True, text=True)
         except FileNotFoundError:
