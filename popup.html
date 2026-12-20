@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Twitch Tuner</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup">
+    <header>
+      <svg class="logo" viewBox="0 0 128 128" width="34" height="34" aria-hidden="true">
+        <rect x="3" y="3" width="122" height="122" rx="29" fill="#17131e" stroke="#66507d" stroke-width="3"/>
+        <path d="M26 39H102M26 64H102M26 89H102" fill="none" stroke="#51445f" stroke-width="7" stroke-linecap="round"/>
+        <path d="M26 39H47M26 64H75M26 89H57" fill="none" stroke="#8f70b2" stroke-width="7" stroke-linecap="round"/>
+        <circle cx="48" cy="39" r="8" fill="#d5b9fa" stroke="#17131e" stroke-width="3"/>
+        <circle cx="76" cy="64" r="8" fill="#8bd8b5" stroke="#17131e" stroke-width="3"/>
+        <circle cx="58" cy="89" r="8" fill="#d5b9fa" stroke="#17131e" stroke-width="3"/>
+      </svg>
+      <h1>Twitch Tuner<span id="version">v1.3.3</span></h1>
+      <button id="masterToggle" class="power" type="button" title="Включить или выключить расширение" aria-label="Включить или выключить расширение">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v9" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M7.5 6.4a7 7 0 1 0 9 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+    </header>
+
+    <div id="updateBanner" class="banner" hidden>
+      <div>
+        <strong id="updateTitle">Доступно обновление</strong>
+        <small id="updateMeta"></small>
+      </div>
+      <a id="updateLink" href="https://github.com/Pcuxxx/twitch-tuner/releases/latest" target="_blank" rel="noreferrer">Скачать</a>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" type="button" data-tab="overview" role="tab">Обзор</button>
+      <button class="tab" type="button" data-tab="video" role="tab">Видео</button>
+      <button class="tab" type="button" data-tab="chat" role="tab">Чат</button>
+      <button class="tab" type="button" data-tab="ui" role="tab">Интерфейс</button>
+    </nav>
+
+    <main id="panels">
+      <section id="panel-overview" class="panel is-active">
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Расширение включено</strong>
+              <small>Мастер-переключатель для всех функций.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="enabled"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Пауза в фоновой вкладке</strong>
+              <small>Видео останавливается, когда вкладка не видна.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="pauseWhenHidden"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Защита от зависаний</strong>
+              <small>Каждые 5 секунд проверяется прогресс видео.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="freezeProtection"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Перезагрузка при зависании</strong>
+              <small>Если мягкое восстановление не помогло — перезагрузить страницу.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="autoReloadOnFreeze"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Проверка обновлений</strong>
+              <small id="updateStatus">Ещё не проверялось.</small>
+            </div>
+            <button id="checkUpdate" type="button">Проверить</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-video" class="panel">
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Качество</strong>
+              <small>Применяется к текущему плееру.</small>
+            </div>
+            <select data-key="quality">
+              <option value="auto">Auto</option>
+              <option value="source">Source</option>
+              <option value="2160p">2160p</option>
+              <option value="1440p">1440p</option>
+              <option value="1080p">1080p60</option>
+              <option value="720p">720p60</option>
+              <option value="480p">480p</option>
+            </select>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Автоснижение качества</strong>
+              <small>Три замера подряд с потерями ≥ 8 % — шаг вниз, не чаще раза в 3 минуты.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="autoQualityGuard"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Отключить превью</strong>
+              <small>Видеопревью карточек каналов не запускаются.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="disablePreviews"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Меньше анимаций</strong>
+              <small>Отключает переходы и анимации интерфейса Twitch.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="reduceAnimations"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Диагностика сети</strong>
+              <small id="netResult">Нажми, чтобы замерить задержку.</small>
+            </div>
+            <button id="runNet" type="button">Замерить</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-chat" class="panel">
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Чат на паузе</strong>
+              <small>Панель заменяется карточкой, соединение WebSocket закрывается.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="hideChat"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Блокировать соединение</strong>
+              <small>Правило `declarativeNetRequest` закрывает IRC WebSocket.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="blockChat"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Компактные сообщения</strong>
+              <small>Меньше отступов между строками.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="chatCompact"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть бейджи</strong>
+              <small>Бейджи подписчика, модератора и т. п.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="chatHideBadges"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть аватарки</strong>
+              <small>Остаются только ники и текст.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="chatHideAvatars"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Размер шрифта</strong>
+              <small>От 11 до 18 px.</small>
+            </div>
+            <input type="range" min="11" max="18" step="1" data-key="chatFontSize">
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть повторы</strong>
+              <small>Подряд идущие одинаковые сообщения приглушаются.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="hideRepeatedMessages"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <label class="field">
+            <strong>Мьют по никам</strong>
+            <small>Через запятую или с новой строки.</small>
+            <textarea data-key="mutedUsers" rows="2" placeholder="nick1, nick2"></textarea>
+          </label>
+          <label class="field">
+            <strong>Подсветка пользователей</strong>
+            <textarea data-key="highlightedUsers" rows="2" placeholder="nick3"></textarea>
+          </label>
+          <label class="field">
+            <strong>Мьют по словам</strong>
+            <textarea data-key="mutedWords" rows="2" placeholder="слово, фраза"></textarea>
+          </label>
+          <label class="field">
+            <strong>Подсветка слов</strong>
+            <textarea data-key="highlightedWords" rows="2" placeholder="слово"></textarea>
+          </label>
+        </div>
+      </section>
+
+      <section id="panel-ui" class="panel">
+        <div class="card">
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть боковую навигацию</strong>
+              <small>Левая колонка Twitch.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="hideSidebar"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть рекомендации</strong>
+              <small>Карточки рекомендованных каналов.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="hideRecommendations"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              <strong>Скрыть категории</strong>
+              <small>Блок категорий в навигации.</small>
+            </div>
+            <label class="switch"><input type="checkbox" data-key="hideCategories"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <label class="field">
+            <strong>Скрыть каналы</strong>
+            <small>Имена каналов через запятую.</small>
+            <textarea data-key="hiddenChannels" rows="2" placeholder="channel1, channel2"></textarea>
+          </label>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <a href="https://github.com/Pcuxxx/twitch-tuner" target="_blank" rel="noreferrer">GitHub</a>
+      <span>Локально · без серверов и аналитики</span>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
