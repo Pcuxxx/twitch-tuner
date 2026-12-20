@@ -1,0 +1,54 @@
+name: Publish to Microsoft Edge Add-ons
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Upload and submit Edge Add-ons package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate project
+        run: python scripts/check.py
+      - name: Build Edge Add-ons package
+        run: python scripts/package_store.py
+      - name: Check Partner Center credentials
+        id: credentials
+        shell: bash
+        env:
+          EDGE_ADDONS_API_KEY: ${{ secrets.EDGE_ADDONS_API_KEY }}
+          EDGE_ADDONS_CLIENT_ID: ${{ secrets.EDGE_ADDONS_CLIENT_ID }}
+          EDGE_ADDONS_PRODUCT_ID: ${{ secrets.EDGE_ADDONS_PRODUCT_ID }}
+        run: |
+          if [ -z "$EDGE_ADDONS_API_KEY" ] || [ -z "$EDGE_ADDONS_CLIENT_ID" ] || [ -z "$EDGE_ADDONS_PRODUCT_ID" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Edge Add-ons Publish API is not configured yet. Create the first listing manually in Partner Center, then add EDGE_ADDONS_API_KEY, EDGE_ADDONS_CLIENT_ID and EDGE_ADDONS_PRODUCT_ID repository secrets."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload and submit package to Microsoft
+        if: steps.credentials.outputs.configured == 'true'
+        env:
+          EDGE_ADDONS_API_KEY: ${{ secrets.EDGE_ADDONS_API_KEY }}
+          EDGE_ADDONS_CLIENT_ID: ${{ secrets.EDGE_ADDONS_CLIENT_ID }}
+          EDGE_ADDONS_PRODUCT_ID: ${{ secrets.EDGE_ADDONS_PRODUCT_ID }}
+        run: |
+          VERSION="$(python -c 'import json; print(json.load(open("manifest.json", encoding="utf-8"))["version"])')"
+          node scripts/publish-edge-addons.mjs "dist/Twitch-Tuner-Edge-Addons-v${VERSION}.zip"
