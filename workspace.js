@@ -15,9 +15,30 @@
     profileChannel: "",
     tabId: null
   };
+  let workspaceBase = { channels: [], multiviewChannels: [], notificationsEnabled: true };
+  let workspaceSaveQueue = Promise.resolve();
+  let workspaceRevision = 0;
 
   function normalizeChannel(value) {
     return String(value || "").trim().replace(/^@/, "").toLowerCase();
+  }
+
+  function cloneWorkspaceSnapshot(value) {
+    return {
+      channels: Array.isArray(value?.channels) ? value.channels.map((item) => ({ ...item })) : [],
+      multiviewChannels: Array.isArray(value?.multiviewChannels) ? [...value.multiviewChannels] : [],
+      notificationsEnabled: value?.notificationsEnabled !== false
+    };
+  }
+
+  function normalizeWorkspaceSnapshot(value) {
+    return {
+      channels: normalizeWorkspaceChannels(value?.channels),
+      multiviewChannels: Array.isArray(value?.multiviewChannels)
+        ? [...new Set(value.multiviewChannels.map(normalizeChannel)
+          .filter((name) => /^[a-z0-9_]{2,25}$/.test(name)))].slice(0, 4) : [],
+      notificationsEnabled: value?.notificationsEnabled !== false
+    };
   }
 
   function normalizeWorkspaceChannels(value) {
@@ -208,13 +229,8 @@
     const stored = await chrome.storage.local.get([WORKSPACE_KEY, SAMPLES_KEY, PLAYER_HISTORY_KEY, CHANNEL_STATUS_KEY]);
     const workspace = stored[WORKSPACE_KEY] && typeof stored[WORKSPACE_KEY] === "object"
       ? stored[WORKSPACE_KEY] : {};
-    state.workspace = {
-      channels: normalizeWorkspaceChannels(workspace.channels),
-      multiviewChannels: Array.isArray(workspace.multiviewChannels)
-        ? [...new Set(workspace.multiviewChannels.map(normalizeChannel)
-          .filter((name) => /^[a-z0-9_]{2,25}$/.test(name)))].slice(0, 4) : [],
-      notificationsEnabled: workspace.notificationsEnabled !== false
-    };
+    state.workspace = normalizeWorkspaceSnapshot(workspace);
+    workspaceBase = cloneWorkspaceSnapshot(state.workspace);
     state.samples = normalizeSamples(stored[SAMPLES_KEY]);
     state.playerHistory = normalizePlayerHistory(stored[PLAYER_HISTORY_KEY]);
     state.channelStatuses = normalizeChannelStatuses(stored[CHANNEL_STATUS_KEY]);
@@ -223,8 +239,30 @@
   }
 
   async function saveWorkspace() {
-    await chrome.storage.local.set({ [WORKSPACE_KEY]: state.workspace });
-    setStatus("Сохранено локально");
+    const revision = ++workspaceRevision;
+    const operation = workspaceSaveQueue.then(async () => {
+      const base = cloneWorkspaceSnapshot(workspaceBase);
+      const next = cloneWorkspaceSnapshot(state.workspace);
+      const response = await chrome.runtime.sendMessage({
+        type: "TT_SAVE_WORKSPACE",
+        base,
+        workspace: next
+      });
+      if (!response?.ok || !response.workspace) {
+        throw new Error(response?.message || "Не удалось сохранить рабочую панель.");
+      }
+      workspaceBase = normalizeWorkspaceSnapshot(response.workspace);
+      if (workspaceRevision === revision) {
+        state.workspace = cloneWorkspaceSnapshot(workspaceBase);
+      }
+      setStatus("Сохранено локально");
+      return response.workspace;
+    });
+    workspaceSaveQueue = operation.catch((error) => {
+      console.error("Twitch Tuner: не удалось сохранить рабочую панель.", error);
+      setStatus("Не удалось сохранить изменения");
+    });
+    return workspaceSaveQueue;
   }
 
   async function getTargetTab() {

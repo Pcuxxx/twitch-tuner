@@ -500,6 +500,15 @@ function fetchEmoteCatalogRequest(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "TT_SAVE_WORKSPACE") {
+    enqueueWorkspaceSave(message.base, message.workspace)
+      .then(sendResponse)
+      .catch((error) => {
+        console.warn("Twitch Tuner: не удалось сохранить рабочую панель.", error);
+        sendResponse({ ok: false, message: "Не удалось сохранить рабочую панель." });
+      });
+    return true;
+  }
   if (message?.type === "TT_FETCH_EMOTE_JSON") {
     fetchEmoteCatalogRequest(message).then(sendResponse).catch(() =>
       sendResponse({ ok: false, message: "Ошибка загрузки каталога эмотов." }));
@@ -531,6 +540,125 @@ const CHANNEL_STATUS_STORAGE_KEY = "tt_channel_status_v1";
 const OBSERVATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const OBSERVATION_LIMIT = 1200;
 const OBSERVATION_DEDUPE_MS = 5 * 60 * 1000;
+
+function normalizeWorkspaceSnapshot(raw) {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const channels = [];
+  const seen = new Set();
+  for (const item of Array.isArray(source.channels) ? source.channels.slice(0, 200) : []) {
+    if (!item || typeof item !== "object") continue;
+    const name = safeChannelName(item.name);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const threshold = Number(item.viewerThreshold);
+    const addedAt = Number(item.addedAt);
+    channels.push({
+      name,
+      note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
+      group: typeof item.group === "string" ? item.group.trim().slice(0, 32) : "",
+      viewerThreshold: Number.isFinite(threshold) && threshold > 0
+        ? Math.min(1_000_000_000, Math.round(threshold)) : 0,
+      notify: item.notify !== false,
+      addedAt: Number.isFinite(addedAt) && addedAt > 0 ? addedAt : Date.now()
+    });
+    if (channels.length >= 100) break;
+  }
+
+  const multiviewChannels = [];
+  const seenMultiview = new Set();
+  for (const rawName of Array.isArray(source.multiviewChannels) ? source.multiviewChannels : []) {
+    const name = safeChannelName(rawName);
+    if (!name || seenMultiview.has(name)) continue;
+    seenMultiview.add(name);
+    multiviewChannels.push(name);
+    if (multiviewChannels.length >= 4) break;
+  }
+
+  return {
+    channels,
+    multiviewChannels,
+    notificationsEnabled: source.notificationsEnabled !== false
+  };
+}
+
+function cloneWorkspaceValue(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function sameWorkspaceValue(left, right) {
+  if (left === right) return true;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function mergeWorkspaceSnapshots(baseRaw, nextRaw, currentRaw) {
+  const base = normalizeWorkspaceSnapshot(baseRaw);
+  const next = normalizeWorkspaceSnapshot(nextRaw);
+  const merged = normalizeWorkspaceSnapshot(currentRaw);
+
+  for (const field of ["notificationsEnabled", "multiviewChannels"]) {
+    if (!sameWorkspaceValue(base[field], next[field])) {
+      merged[field] = cloneWorkspaceValue(next[field]);
+    }
+  }
+
+  const baseChannels = new Map(base.channels.map((item) => [item.name, item]));
+  const nextChannels = new Map(next.channels.map((item) => [item.name, item]));
+  const mergedChannels = new Map(merged.channels.map((item) => [item.name, item]));
+
+  for (const name of new Set([...baseChannels.keys(), ...nextChannels.keys()])) {
+    const before = baseChannels.get(name);
+    const after = nextChannels.get(name);
+
+    if (!before && after) {
+      // Preserve a channel already added by another workspace window.
+      if (!mergedChannels.has(name)) mergedChannels.set(name, cloneWorkspaceValue(after));
+      continue;
+    }
+
+    if (before && !after) {
+      // Removing a channel is an explicit user action.
+      mergedChannels.delete(name);
+      continue;
+    }
+
+    if (!before || !after) continue;
+    const target = { ...(mergedChannels.get(name) || before) };
+    for (const field of ["note", "group", "viewerThreshold", "notify", "addedAt"]) {
+      if (!sameWorkspaceValue(before[field], after[field])) {
+        target[field] = cloneWorkspaceValue(after[field]);
+      }
+    }
+    mergedChannels.set(name, target);
+  }
+
+  const orderedNames = [
+    ...merged.channels.map((item) => item.name),
+    ...next.channels.filter((item) => !baseChannels.has(item.name)).map((item) => item.name)
+  ];
+  const uniqueNames = [...new Set(orderedNames)];
+  merged.channels = uniqueNames
+    .map((name) => mergedChannels.get(name))
+    .filter(Boolean)
+    .slice(0, 100);
+
+  return normalizeWorkspaceSnapshot(merged);
+}
+
+let workspaceSaveQueue = Promise.resolve();
+
+function enqueueWorkspaceSave(base, next) {
+  const operation = workspaceSaveQueue.then(async () => {
+    const stored = await chrome.storage.local.get(WORKSPACE_STORAGE_KEY);
+    const current = normalizeWorkspaceSnapshot(stored[WORKSPACE_STORAGE_KEY]);
+    const merged = mergeWorkspaceSnapshots(base, next, current);
+    await chrome.storage.local.set({ [WORKSPACE_STORAGE_KEY]: merged });
+    return { ok: true, workspace: merged };
+  });
+  workspaceSaveQueue = operation.catch((error) => {
+    console.warn("Twitch Tuner: ошибка очереди сохранения рабочей панели.", error);
+  });
+  return operation;
+}
 
 function safeChannelName(value) {
   const name = String(value || "").trim().replace(/^@/, "").toLowerCase();
