@@ -116,7 +116,9 @@ function sanitizeImportedSettings(input) {
       if (key === "quality") {
         if (ALLOWED_QUALITY_MODES.has(value)) clean[key] = value;
       } else {
-        const limit = key === "hiddenChannels" ? 2500 : 2000;
+        const limit = key === "hiddenChannels" ? 2500
+          : key === "streamsChartsClientId" ? 200
+            : key === "streamschartsToken" ? 500 : 2000;
         clean[key] = value.slice(0, limit);
       }
       continue;
