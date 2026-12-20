@@ -1,0 +1,40 @@
+name: Checks
+
+on:
+  push:
+    branches: [main, "sync/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-package:
+    name: Validate extension and build ZIP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run project checks
+        run: python scripts/check.py
+      - name: Build release ZIP
+        run: python scripts/package.py
+      - name: Save ZIP as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twitch-tuner-build
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
