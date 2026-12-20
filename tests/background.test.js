@@ -233,3 +233,35 @@ test("parallel workspace removal and channel addition preserve both user actions
   const names = harness.state.tt_workspace_v1.channels.map((item) => item.name).sort();
   assert.deepEqual(names, ["bob", "charlie"]);
 });
+
+
+test("failed workspace save does not block the next window update", async () => {
+  const base = {
+    channels: [{
+      name: "alpha",
+      note: "old note",
+      group: "old group",
+      viewerThreshold: 0,
+      notify: true,
+      addedAt: 123
+    }],
+    multiviewChannels: [],
+    notificationsEnabled: true
+  };
+  const failedNext = clone(base);
+  failedNext.channels[0].note = "not saved";
+  const successfulNext = clone(base);
+  successfulNext.channels[0].group = "saved after retry";
+
+  const harness = createBackgroundHarness({
+    failFirstWrite: true,
+    initialState: { tt_workspace_v1: base }
+  });
+  const first = await harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: failedNext });
+  const second = await harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: successfulNext });
+
+  assert.equal(first?.ok, false);
+  assert.equal(second?.ok, true);
+  assert.equal(harness.state.tt_workspace_v1.channels[0].note, "old note");
+  assert.equal(harness.state.tt_workspace_v1.channels[0].group, "saved after retry");
+});
