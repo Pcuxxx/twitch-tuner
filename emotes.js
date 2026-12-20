@@ -277,9 +277,7 @@
     }catch(_){}
     if(!state.enabled)return;
     if(state.cache.global?.fetchedAt&&Date.now()-state.cache.global.fetchedAt<CACHE_TTL)state.global=readCache(state.cache.global.emotes,"global");
-    state.channel=currentChannel();
-    const cached=state.channel?state.cache.channels?.[state.channel]:null;
-    if(cached?.fetchedAt&&Date.now()-cached.fetchedAt<CACHE_TTL)state.channelEmotes=readCache(cached.emotes,"channel");
+    state.channel="";
     rebuildIndex();loadGlobal();syncChannel();
   }
   function setEnabled(enabled){
