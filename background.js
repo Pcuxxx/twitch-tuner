@@ -580,17 +580,17 @@ async function saveWorkspaceObservations(rawSamples) {
     }
 
     statuses[observation.channel] = nextStatus;
-    if (saved) saved.lastStatus = observation.isLive ? "live" : "offline";
   }
 
   const statusEntries = Object.entries(statuses).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 300);
   const compactStatuses = Object.fromEntries(statusEntries);
   samples.sort((a, b) => a.capturedAt - b.capturedAt);
   samples = samples.slice(-OBSERVATION_LIMIT);
+  // Workspace preferences are owned by workspace.js. Never write that key here:
+  // doing so could overwrite a note/group edited while this observation was processed.
   await chrome.storage.local.set({
     [OBSERVATIONS_STORAGE_KEY]: samples,
-    [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses,
-    [WORKSPACE_STORAGE_KEY]: workspace
+    [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses
   });
   return { ok: true, saved: clean.length, total: samples.length };
 }
