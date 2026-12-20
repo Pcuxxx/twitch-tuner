@@ -25,10 +25,7 @@
     mutedWords: "",
     highlightedWords: "",
     hideRepeatedMessages: false,
-    viewerComparisonEnabled: true,
-    streamsChartsClientId: "",
-    streamschartsToken: "",
-    streamsChartsRefreshMinutes: 360
+    viewerComparisonEnabled: true
   };
 
   const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
@@ -1461,7 +1458,7 @@
       attachChatTools();
     }
     if ("pauseWhenHidden" in changed || "enabled" in changed) onVisibilityChange();
-    if (["viewerComparisonEnabled", "streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes", "enabled"].some((key) => key in changed)) {
+    if (["viewerComparisonEnabled", "enabled"].some((key) => key in changed)) {
       syncViewerSources();
     }
     if ("freezeProtection" in changed || "autoQualityGuard" in changed || "enabled" in changed) {
@@ -1518,9 +1515,16 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    const externalMetricsChanged = ["streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes"]
+      .some((key) => Object.prototype.hasOwnProperty.call(changes, key));
     const next = {};
-    for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
+    for (const [key, change] of Object.entries(changes)) {
+      // Keep API credentials in chrome.storage/background only, never in page content-script state.
+      if (["streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes"].includes(key)) continue;
+      next[key] = change.newValue;
+    }
     applySettings(next);
+    if (externalMetricsChanged && settings.enabled && settings.viewerComparisonEnabled) requestViewerSources();
   });
 
   async function loadSettings() {
