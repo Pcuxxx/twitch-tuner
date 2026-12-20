@@ -27,13 +27,14 @@ const DEFAULTS = {
   viewerComparisonEnabled: true,
   streamsChartsClientId: "",
   streamschartsToken: "",
-  streamsChartsRefreshMinutes: 360
+  streamsChartsRefreshMinutes: 360,
+  blockTwitchAds: true
 };
 
 const CHECKBOX_IDS = [
   "enabled", "disableChat", "hideSidebar", "hideRecommendations", "hideCategories",
   "disablePreviews", "reduceAnimations", "pauseWhenHidden", "freezeProtection",
-  "autoReloadOnFreeze", "autoQualityGuard", "chatCompact", "chatHideBadges", "chatHideAvatars", "hideRepeatedMessages", "viewerComparisonEnabled"
+  "autoReloadOnFreeze", "autoQualityGuard", "blockTwitchAds", "chatCompact", "chatHideBadges", "chatHideAvatars", "hideRepeatedMessages", "viewerComparisonEnabled"
 ];
 const TEXT_IDS = ["hiddenChannels", "mutedUsers", "highlightedUsers", "mutedWords", "highlightedWords", "streamsChartsClientId", "streamschartsToken"];
 const $ = (id) => document.getElementById(id);
