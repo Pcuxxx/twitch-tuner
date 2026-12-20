@@ -28,7 +28,7 @@
     viewerComparisonEnabled: true,
     streamsChartsClientId: "",
     streamschartsToken: "",
-    streamsChartsRefreshMinutes: 60
+    streamsChartsRefreshMinutes: 360
   };
 
   const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
