@@ -217,7 +217,8 @@ def main() -> None:
     if "decodePathSegment" not in features_js:
         fail("Обработка URL-категорий должна безопасно переживать некорректный percent-encoding")
     for marker in ("IGNORED_CAPTURE_MUTATION_SELECTOR", "function shouldCaptureMutation",
-                   "records.some(shouldCaptureMutation)", "characterData: true"):
+                   "records.some(shouldCaptureMutation)", "characterData: true",
+                   "'[role=\"log\"]'", "aside[aria-label*=\"Chat\"]"):
         if marker not in features_js:
             fail("Наблюдатель страницы должен игнорировать шумные chat/player-мутации: " + marker)
     for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
