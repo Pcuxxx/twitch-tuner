@@ -265,3 +265,36 @@ html.tt-chat-filter-active .tt-chat-highlighted {
     padding-inline: 4px !important;
   }
 }
+
+
+/* Chat emotes from 7TV, BetterTTV and FrankerFaceZ */
+.tt-custom-emote {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  height: 1.55em !important;
+  max-width: 3.2em !important;
+  margin: 0 .06em !important;
+  vertical-align: middle !important;
+  line-height: 1 !important;
+}
+.tt-custom-emote img {
+  display: block !important;
+  width: auto !important;
+  height: 1.55em !important;
+  max-width: 3.2em !important;
+  object-fit: contain !important;
+  vertical-align: middle !important;
+}
+.tt-custom-emote .tt-emote-accessible {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
