@@ -171,3 +171,65 @@ test("observation saves do not overwrite channel notes edited in the workspace",
   );
   assert.equal(harness.state.tt_channel_status_v1.alpha.isLive, true);
 });
+
+
+test("parallel workspace windows merge edits to different fields of the same channel", async () => {
+  const base = {
+    channels: [{
+      name: "alpha",
+      note: "old note",
+      group: "old group",
+      viewerThreshold: 500,
+      notify: true,
+      addedAt: 123
+    }],
+    multiviewChannels: ["alpha", "beta"],
+    notificationsEnabled: true
+  };
+  const nextA = clone(base);
+  const nextB = clone(base);
+  nextA.channels[0].note = "new note from window A";
+  nextB.channels[0].group = "new group from window B";
+
+  const harness = createBackgroundHarness({ initialState: { tt_workspace_v1: base } });
+  const [first, second] = await Promise.all([
+    harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: nextA }),
+    harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: nextB })
+  ]);
+
+  assert.equal(first?.ok, true);
+  assert.equal(second?.ok, true);
+  const saved = harness.state.tt_workspace_v1;
+  assert.equal(saved.channels[0].note, "new note from window A");
+  assert.equal(saved.channels[0].group, "new group from window B");
+  assert.equal(saved.channels[0].viewerThreshold, 500);
+  assert.deepEqual(saved.multiviewChannels, ["alpha", "beta"]);
+});
+
+test("parallel workspace removal and channel addition preserve both user actions", async () => {
+  const base = {
+    channels: [
+      { name: "alice", note: "", group: "", viewerThreshold: 0, notify: true, addedAt: 1 },
+      { name: "bob", note: "", group: "", viewerThreshold: 0, notify: true, addedAt: 2 }
+    ],
+    multiviewChannels: [],
+    notificationsEnabled: true
+  };
+  const removeAlice = clone(base);
+  removeAlice.channels = removeAlice.channels.filter((item) => item.name !== "alice");
+  const addCharlie = clone(base);
+  addCharlie.channels.unshift({
+    name: "charlie", note: "new", group: "", viewerThreshold: 0, notify: true, addedAt: 3
+  });
+
+  const harness = createBackgroundHarness({ initialState: { tt_workspace_v1: base } });
+  const [removed, added] = await Promise.all([
+    harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: removeAlice }),
+    harness.send({ type: "TT_SAVE_WORKSPACE", base, workspace: addCharlie })
+  ]);
+
+  assert.equal(removed?.ok, true);
+  assert.equal(added?.ok, true);
+  const names = harness.state.tt_workspace_v1.channels.map((item) => item.name).sort();
+  assert.deepEqual(names, ["bob", "charlie"]);
+});
