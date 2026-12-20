@@ -10,10 +10,12 @@ function clone(value) {
   return structuredClone(value);
 }
 
-function createBackgroundHarness({ failFirstWrite = false, initialState = {} } = {}) {
+function createBackgroundHarness({ failFirstWrite = false, initialState = {}, holdNotifications = false } = {}) {
   const state = clone(initialState);
   const listeners = [];
   let failedWrite = false;
+  const notificationCalls = [];
+  const notificationResolvers = [];
 
   const chrome = {
     runtime: {
@@ -58,7 +60,11 @@ function createBackgroundHarness({ failFirstWrite = false, initialState = {} } =
       onChanged: { addListener() {} }
     },
     notifications: {
-      create: async () => {},
+      create(id, options) {
+        notificationCalls.push({ id, options });
+        if (!holdNotifications) return Promise.resolve();
+        return new Promise((resolve) => notificationResolvers.push(resolve));
+      },
       onClicked: { addListener() {} }
     },
     declarativeNetRequest: {
@@ -101,7 +107,14 @@ function createBackgroundHarness({ failFirstWrite = false, initialState = {} } =
     });
   }
 
-  return { send, state };
+  return {
+    send,
+    state,
+    notificationCalls,
+    releaseNotifications() {
+      while (notificationResolvers.length) notificationResolvers.shift()();
+    }
+  };
 }
 
 function sample(channel) {
@@ -264,4 +277,56 @@ test("failed workspace save does not block the next window update", async () => 
   assert.equal(second?.ok, true);
   assert.equal(harness.state.tt_workspace_v1.channels[0].note, "old note");
   assert.equal(harness.state.tt_workspace_v1.channels[0].group, "saved after retry");
+});
+
+
+test("slow browser notifications do not block observation saves from another Twitch tab", async () => {
+  const harness = createBackgroundHarness({
+    holdNotifications: true,
+    initialState: {
+      tt_workspace_v1: {
+        channels: [
+          { name: "alpha", note: "", group: "", viewerThreshold: 0, notify: true, addedAt: 1 },
+          { name: "beta", note: "", group: "", viewerThreshold: 0, notify: true, addedAt: 2 }
+        ],
+        multiviewChannels: [],
+        notificationsEnabled: true
+      },
+      tt_channel_status_v1: {
+        alpha: { isLive: false, viewerCount: 50, category: "Just Chatting", updatedAt: Date.now() - 1000 }
+      }
+    }
+  });
+  const alpha = { ...sample("alpha"), statusKnown: true, isLive: true };
+  const firstSave = harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [alpha] });
+
+  const started = Date.now();
+  while (!harness.notificationCalls.length && Date.now() - started < 500) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.equal(harness.notificationCalls.length, 1, "live notification should be requested");
+  assert.ok(harness.state.tt_observations_v1.some((item) => item.channel === "alpha"),
+    "the first observation must already be persisted while its notification is pending");
+  assert.equal(harness.state.tt_channel_status_v1.alpha.isLive, true);
+
+  const secondSave = harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("beta")] });
+  let secondSavedBeforeNotificationRelease = false;
+  try {
+    const secondResult = await Promise.race([
+      secondSave.then((result) => ({ completed: true, result })),
+      new Promise((resolve) => setTimeout(() => resolve({ completed: false }), 200))
+    ]);
+    secondSavedBeforeNotificationRelease = Boolean(secondResult.completed && secondResult.result?.ok);
+  } finally {
+    // Always release the held API promise so a failing regression test cannot
+    // leave the first background message waiting until its timeout.
+    harness.releaseNotifications();
+  }
+
+  const [firstResult, secondResult] = await Promise.all([firstSave, secondSave]);
+  assert.equal(firstResult?.ok, true);
+  assert.equal(secondResult?.ok, true);
+  assert.equal(secondSavedBeforeNotificationRelease, true,
+    "second tab save must complete before the pending browser notification resolves");
+  assert.ok(harness.state.tt_observations_v1.some((item) => item.channel === "beta"));
 });

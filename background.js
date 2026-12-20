@@ -717,18 +717,37 @@ function sanitizeObservation(raw) {
 // read-modify-write transaction so one tab cannot overwrite another tab's samples.
 let workspaceObservationQueue = Promise.resolve();
 
+async function dispatchWorkspaceNotifications(notifications) {
+  if (!Array.isArray(notifications) || !notifications.length || !chrome.notifications?.create) return;
+  await Promise.all(notifications.map(async (notification) => {
+    try {
+      await chrome.notifications.create(notification.id, notification.options);
+    } catch (error) {
+      console.warn("Twitch Tuner: не удалось показать уведомление.", error);
+    }
+  }));
+}
+
 function enqueueWorkspaceObservations(rawSamples) {
+  // Keep the storage transaction in the serialized queue, but wait for browser
+  // notification UI outside that queue. A slow notification must not block other tabs.
   const operation = workspaceObservationQueue.then(() => saveWorkspaceObservations(rawSamples));
   workspaceObservationQueue = operation.catch((error) => {
     console.warn("Twitch Tuner: не удалось сохранить очередь наблюдений.", error);
   });
-  return operation;
+  return operation.then(async ({ response, notifications }) => {
+    await dispatchWorkspaceNotifications(notifications);
+    return response;
+  });
 }
 
 async function saveWorkspaceObservations(rawSamples) {
-  if (!Array.isArray(rawSamples)) return { ok: false, saved: 0 };
+  if (!Array.isArray(rawSamples)) {
+    return { response: { ok: false, saved: 0 }, notifications: [] };
+  }
   const clean = rawSamples.slice(0, 100).map(sanitizeObservation).filter(Boolean);
-  if (!clean.length) return { ok: true, saved: 0 };
+  if (!clean.length) return { response: { ok: true, saved: 0 }, notifications: [] };
+  const pendingNotifications = [];
 
   const stored = await chrome.storage.local.get([
     OBSERVATIONS_STORAGE_KEY,
@@ -761,19 +780,18 @@ async function saveWorkspaceObservations(rawSamples) {
     const saved = savedChannels.find((item) => safeChannelName(item?.name) === observation.channel);
     const notificationsAllowed = Boolean(saved && saved.notify !== false && workspace.notificationsEnabled !== false);
 
-    const sendChannelNotification = async (kind, title, message) => {
+    const queueChannelNotification = (kind, title, message) => {
       if (!notificationsAllowed || !chrome.notifications?.create) return;
-      try {
-        await chrome.notifications.create("tt-" + kind + "-" + observation.channel, {
+      pendingNotifications.push({
+        id: "tt-" + kind + "-" + observation.channel,
+        options: {
           type: "basic",
           iconUrl: "icons/icon128.png",
           title,
           message,
           contextMessage: observation.title || "Twitch Tuner"
-        });
-      } catch (_) {
-        // Browser-level notification failures must not break data collection.
-      }
+        }
+      });
     };
 
     const nextStatus = {
@@ -785,10 +803,10 @@ async function saveWorkspaceObservations(rawSamples) {
     };
 
     if (notificationsAllowed && isTransitionToLive) {
-      await sendChannelNotification("live", "Канал вышел в эфир", observation.channel + " начал трансляцию в Twitch.");
+      queueChannelNotification("live", "Канал вышел в эфир", observation.channel + " начал трансляцию в Twitch.");
     } else if (notificationsAllowed && observation.isLive && previous?.isLive === true) {
       if (previous.category && observation.category && previous.category !== observation.category) {
-        await sendChannelNotification("category", "Стример сменил категорию",
+        queueChannelNotification("category", "Стример сменил категорию",
           observation.channel + ": " + previous.category + " → " + observation.category);
       }
 
@@ -800,7 +818,7 @@ async function saveWorkspaceObservations(rawSamples) {
         observation.capturedAt - previous.growthNotifiedAt >= 6 * 60 * 60 * 1000;
       if (Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
           oldViewers > 0 && delta >= 100 && growthPercent >= 0.3 && growthCooldownPassed) {
-        await sendChannelNotification("growth", "Аудитория заметно выросла",
+        queueChannelNotification("growth", "Аудитория заметно выросла",
           observation.channel + ": +" + Math.round(growthPercent * 100) + "% (+" + delta.toLocaleString("ru-RU") + " зрителей).");
         nextStatus.growthNotifiedAt = observation.capturedAt;
       }
@@ -812,7 +830,7 @@ async function saveWorkspaceObservations(rawSamples) {
         Number.isFinite(oldViewers);
       if (threshold > 0 && previousViewerCountKnown && Number.isFinite(newViewers) &&
           oldViewers < threshold && newViewers >= threshold && !thresholdAlreadyNotified) {
-        await sendChannelNotification("threshold", "Канал достиг заданной аудитории",
+        queueChannelNotification("threshold", "Канал достиг заданной аудитории",
           observation.channel + " достиг " + threshold.toLocaleString("ru-RU") + " зрителей.");
         nextStatus.thresholdNotifiedFor = threshold;
         nextStatus.thresholdNotifiedAt = observation.capturedAt;
@@ -832,7 +850,10 @@ async function saveWorkspaceObservations(rawSamples) {
     [OBSERVATIONS_STORAGE_KEY]: samples,
     [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses
   });
-  return { ok: true, saved: clean.length, total: samples.length };
+  return {
+    response: { ok: true, saved: clean.length, total: samples.length },
+    notifications: pendingNotifications
+  };
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
