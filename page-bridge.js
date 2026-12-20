@@ -17,12 +17,19 @@
   function findPlayerCore() {
     if (cachedPlayer && cachedPlayerHost?.isConnected) {
       try {
-        cachedPlayer.getQualities();
-        return cachedPlayer;
+        const currentQualities = cachedPlayer.getQualities();
+        const currentVideo = typeof cachedPlayer.getHTMLVideoElement === "function"
+          ? cachedPlayer.getHTMLVideoElement()
+          : null;
+        if (Array.isArray(currentQualities) && currentQualities.length &&
+            (!currentVideo || currentVideo.isConnected)) {
+          return cachedPlayer;
+        }
       } catch (_) {
-        cachedPlayer = null;
-        cachedPlayerHost = null;
+        // Twitch can replace the player while keeping its outer React host mounted.
       }
+      cachedPlayer = null;
+      cachedPlayerHost = null;
     }
 
     const roots = [
@@ -216,7 +223,7 @@
       if (typeof player.setAutoQualityMode === "function") {
         await Promise.resolve(player.setAutoQualityMode(false));
       }
-      await Promise.resolve(player.setQuality(selected.raw, true));
+      await Promise.resolve(player.setQuality(selected.raw));
       await new Promise((resolve) => window.setTimeout(resolve, 350));
       let current = null;
       try {
