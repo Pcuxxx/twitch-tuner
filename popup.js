@@ -531,15 +531,19 @@ async function refreshAvailableQualities() {
       return option;
     }));
 
-    let nextValue = availableValues.has(previous) ? previous : "auto";
-    if (!availableValues.has(previous) && snapshot.current) {
+    let nextValue = "auto";
+    if (snapshot.auto) {
+      nextValue = "auto";
+    } else if (snapshot.current) {
       const currentHeight = Number(snapshot.current.height) || 0;
       const currentMode = snapshot.current.isSource
         ? "source"
         : currentHeight
           ? `${currentHeight}p${Number(snapshot.current.framerate) >= 50 ? "60" : ""}`
           : "auto";
-      if (availableValues.has(currentMode)) nextValue = currentMode;
+      nextValue = availableValues.has(currentMode) ? currentMode : (availableValues.has(previous) ? previous : "auto");
+    } else if (availableValues.has(previous)) {
+      nextValue = previous;
     }
     select.value = nextValue;
     $("qualityHelp").textContent = `Найдено вариантов: ${options.length - 1}. Качество меняется напрямую через контроллер плеера, без открытия меню Twitch.`;
