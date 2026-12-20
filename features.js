@@ -172,12 +172,17 @@
     };
     let anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
     if (!anchors.length) {
-      anchors = [...root.querySelectorAll('a[href^="/"]')].filter((anchor) => {
-        if (!channelFromPath(anchor.getAttribute("href") || "")) return false;
+      const fallbackAnchors = [];
+      for (const anchor of root.querySelectorAll('a[href^="/"]')) {
+        if (!channelFromPath(anchor.getAttribute("href") || "")) continue;
         const card = getCardContainer(anchor, cardCache);
         const cardText = readCardText(card);
-        return /(?:viewers?|зрител(?:ей|я)?|live)/i.test(cardText);
-      }).slice(0, 180);
+        if (!/(?:viewers?|зрител(?:ей|я)?|live)/i.test(cardText)) continue;
+        fallbackAnchors.push(anchor);
+        // Keep the first 180 eligible cards, but do not inspect the rest of the DOM.
+        if (fallbackAnchors.length >= 180) break;
+      }
+      anchors = fallbackAnchors;
     }
     const found = new Map();
     for (const anchor of anchors) {

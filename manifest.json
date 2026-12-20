@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Twitch Tuner — Stream Tools & Emotes",
   "short_name": "Twitch Tuner",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "description": "Инструменты Twitch, смайлы 7TV/BTTV/FFZ и блокировка видеорекламы.",
   "minimum_chrome_version": "120",
   "permissions": [

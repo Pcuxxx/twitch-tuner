@@ -141,3 +141,11 @@ test("directory fallback keeps DOM text reads linear across catalogue sizes", ()
     );
   }
 });
+
+
+test("directory fallback stops scanning after 180 eligible candidates", () => {
+  const harness = createDirectoryHarness(500);
+  assert.equal(harness.samples.length, 60);
+  // Only the first 180 candidates are needed. Later links are never traversed.
+  assert.equal(harness.textReads, 180 * 6);
+});

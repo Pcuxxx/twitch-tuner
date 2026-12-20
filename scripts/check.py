@@ -211,8 +211,9 @@ def main() -> None:
         if marker not in features_js:
             fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
     if ("new WeakMap()" not in features_js or "getCardContainer(anchor, cardCache)" not in features_js or
-        "readCardText(card)" not in features_js or "cardTextCache" not in features_js):
-        fail("Радар должен переиспользовать найденные DOM-контейнеры в рамках одного прохода")
+        "readCardText(card)" not in features_js or "cardTextCache" not in features_js or
+        "fallbackAnchors.length >= 180" not in features_js):
+        fail("Радар должен кешировать карточки и прекращать fallback-скан после 180 кандидатов")
     if "decodePathSegment" not in features_js:
         fail("Обработка URL-категорий должна безопасно переживать некорректный percent-encoding")
     for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
