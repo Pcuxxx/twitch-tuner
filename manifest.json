@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Twitch Tuner — Performance & Chat Tools",
   "short_name": "Twitch Tuner",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Настройка видеоплеера Twitch, диагностика трансляций и инструменты для чата.",
   "minimum_chrome_version": "120",
   "permissions": [
