@@ -1,0 +1,78 @@
+/* Twitch Tuner v1.3.1. All rules are opt-in and avoid the video surface. */
+
+html.tt-reduce-animations *,
+html.tt-reduce-animations *::before,
+html.tt-reduce-animations *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* When chat is disabled, retain the Twitch panel geometry and replace its contents with our own card. */
+.tt-chat-paused-host {
+  position: relative !important;
+  isolation: isolate !important;
+  overflow: hidden !important;
+}
+.tt-chat-paused-host > :not(#tt-chat-paused-placeholder) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+#tt-chat-paused-placeholder {
+  position: absolute !important;
+  z-index: 2147483000 !important;
+  inset: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 9px !important;
+  min-height: 190px !important;
+  height: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 24px 20px !important;
+  overflow: auto !important;
+  background: radial-gradient(ellipse at 50% 38%, #30233d 0%, #211a2b 40%, #17141e 82%) !important;
+  color: #eee8f5 !important;
+  text-align: center !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  font: 12px/1.45 "Segoe UI", Inter, system-ui, sans-serif !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-icon {
+  display: block !important;
+  width: 48px !important;
+  height: 48px !important;
+  margin: 0 0 3px !important;
+  border-radius: 12px !important;
+  box-shadow: 0 7px 22px #08060d88 !important;
+  object-fit: contain !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-title {
+  display: block !important;
+  margin: 0 !important;
+  color: #f2eafb !important;
+  font-size: 15px !important;
+  font-weight: 720 !important;
+  letter-spacing: -.02em !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-copy {
+  display: block !important;
+  max-width: 260px !important;
+  margin: 0 !important;
+  color: #b7adbf !important;
+  font-size: 11px !important;
+  line-height: 1.55 !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-hint {
+  display: block !important;
+  margin: 0 0 3px !important;
+  color: #8e8498 !important;
+  font-size: 10px !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-enable {
+  min-height: 34px !important;
+  padding: 7px 15px !important;
+  b
