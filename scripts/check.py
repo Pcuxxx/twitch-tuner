@@ -159,7 +159,7 @@ def main() -> None:
 
     emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
     for marker in ("7TV", "api.7tv.app/v3/emote-sets/global", "api.betterttv.net/3/cached/emotes/global",
-                   "api.frankerfacez.com/v1/set/global", "resolveTwitchId", "FAVORITES_KEY", "loading=\"lazy\""):
+                   "api.frankerfacez.com/v1/set/global", "resolveTwitchId", "FAVORITES_KEY", "image.loading = \"lazy\""):
         if marker not in emotes_js:
             fail("В Emote Lab отсутствует ожидаемая возможность: " + marker)
     if "data-panel=\"emotes\"" not in (ROOT / "workspace.html").read_text(encoding="utf-8"):
