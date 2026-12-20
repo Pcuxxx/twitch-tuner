@@ -300,6 +300,7 @@
       panel.hidden = !active;
     });
     if (name === "player") readPlayerSnapshot();
+    if (name === "emotes") window.TwitchTunerEmotes?.onOpen();
   }
 
   async function addChannel() {
@@ -538,6 +539,7 @@
     state.tabId = Number.isInteger(tabId) && tabId > 0 ? tabId : null;
     bindEvents();
     await loadData();
+    await window.TwitchTunerEmotes?.init();
     try {
       await sendToTwitch({ type: "TT_CAPTURE_PAGE_DATA" });
     } catch (_) {
