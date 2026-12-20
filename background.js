@@ -337,7 +337,62 @@ async function clearExternalMetricCaches() {
   }
 }
 
+async function fetchEmoteCatalogRequest(message) {
+  let url;
+  try { url = new URL(String(message.url || "")); }
+  catch (_) { return { ok: false, message: "Некорректный адрес API." }; }
+  const method = String(message.method || "GET").toUpperCase();
+  const path = url.pathname;
+  const allowed =
+    (url.origin === "https://api.7tv.app" && (
+      path === "/v3/emote-sets/global" || /^\/v3\/users\/twitch\/\d+$/.test(path) ||
+      /^\/v3\/emote-sets\/[A-Za-z0-9_-]+$/.test(path)
+    )) ||
+    (url.origin === "https://api.betterttv.net" && (
+      path === "/3/cached/emotes/global" || /^\/3\/cached\/users\/twitch\/\d+$/.test(path)
+    )) ||
+    (url.origin === "https://api.frankerfacez.com" && (
+      path === "/v1/set/global" || /^\/v1\/room\/[a-z0-9_]{2,25}$/.test(path)
+    )) ||
+    (url.origin === "https://gql.twitch.tv" && path === "/gql");
+  if (!allowed || (method !== "GET" && method !== "POST") ||
+      (method === "POST" && !(url.origin === "https://gql.twitch.tv" && path === "/gql"))) {
+    return { ok: false, message: "Запрос к неизвестному API заблокирован." };
+  }
+  let body = "";
+  if (method === "POST") {
+    body = String(message.body || "");
+    if (body.length > 2048 || !/user\(login:\s*"/i.test(body)) {
+      return { ok: false, message: "Некорректный запрос Twitch GQL." };
+    }
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const headers = { Accept: "application/json" };
+    if (method === "POST") {
+      headers["Content-Type"] = "application/json";
+      headers["Client-ID"] = "kimne78kx3ncx6brgo4mv6w6ki5h1ko";
+    }
+    const response = await fetch(url.href, {
+      method, headers, body: method === "POST" ? body : undefined,
+      credentials: "omit", cache: "no-store", redirect: "error", signal: controller.signal
+    });
+    if (!response.ok) return { ok: false, message: "API вернул HTTP " + response.status + "." };
+    const responseText = await response.text();
+    if (responseText.length > 2500000) return { ok: false, message: "Ответ API слишком большой." };
+    return { ok: true, data: JSON.parse(responseText) };
+  } catch (error) {
+    return { ok: false, message: error?.name === "AbortError" ? "API не ответил за 10 секунд." : "Не удалось получить каталог эмотов." };
+  } finally { clearTimeout(timer); }
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "TT_FETCH_EMOTE_JSON") {
+    fetchEmoteCatalogRequest(message).then(sendResponse).catch(() =>
+      sendResponse({ ok: false, message: "Ошибка загрузки каталога эмотов." }));
+    return true;
+  }
   if (message?.type === "TT_FETCH_EXTERNAL_METRICS") {
     fetchExternalViewerMetrics(String(message.channel || "").toLowerCase())
       .then(sendResponse)
