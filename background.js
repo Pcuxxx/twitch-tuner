@@ -473,6 +473,18 @@ function sanitizeObservation(raw) {
   };
 }
 
+// Multiple Twitch tabs can report samples almost simultaneously. Serialize the
+// read-modify-write transaction so one tab cannot overwrite another tab's samples.
+let workspaceObservationQueue = Promise.resolve();
+
+function enqueueWorkspaceObservations(rawSamples) {
+  const operation = workspaceObservationQueue.then(() => saveWorkspaceObservations(rawSamples));
+  workspaceObservationQueue = operation.catch((error) => {
+    console.warn("Twitch Tuner: не удалось сохранить очередь наблюдений.", error);
+  });
+  return operation;
+}
+
 async function saveWorkspaceObservations(rawSamples) {
   if (!Array.isArray(rawSamples)) return { ok: false, saved: 0 };
   const clean = rawSamples.slice(0, 100).map(sanitizeObservation).filter(Boolean);
@@ -568,24 +580,24 @@ async function saveWorkspaceObservations(rawSamples) {
     }
 
     statuses[observation.channel] = nextStatus;
-    if (saved) saved.lastStatus = observation.isLive ? "live" : "offline";
   }
 
   const statusEntries = Object.entries(statuses).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 300);
   const compactStatuses = Object.fromEntries(statusEntries);
   samples.sort((a, b) => a.capturedAt - b.capturedAt);
   samples = samples.slice(-OBSERVATION_LIMIT);
+  // Workspace preferences are owned by workspace.js. Never write that key here:
+  // doing so could overwrite a note/group edited while this observation was processed.
   await chrome.storage.local.set({
     [OBSERVATIONS_STORAGE_KEY]: samples,
-    [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses,
-    [WORKSPACE_STORAGE_KEY]: workspace
+    [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses
   });
   return { ok: true, saved: clean.length, total: samples.length };
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "TT_SAVE_OBSERVATIONS") return false;
-  saveWorkspaceObservations(message.samples)
+  enqueueWorkspaceObservations(message.samples)
     .then(sendResponse)
     .catch((error) => {
       console.warn("Twitch Tuner: не удалось сохранить локальные наблюдения.", error);
