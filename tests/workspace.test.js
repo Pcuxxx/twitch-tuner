@@ -105,7 +105,17 @@ function createWorkspaceHarness({ initialStorage = {}, captureSample = null } = 
   const document = {
     getElementById: getElement,
     createElement: (tagName) => new FakeElement(tagName),
-    querySelectorAll: () => []
+    querySelectorAll(selector) {
+      if (selector !== "[data-channel-status]") return [];
+      const found = [];
+      const visit = (node) => {
+        if (!node) return;
+        if (node.dataset?.channelStatus) found.push(node);
+        for (const child of node.children || []) visit(child);
+      };
+      for (const element of elements.values()) visit(element);
+      return found;
+    }
   };
   const window = {
     requestAnimationFrame(callback) { return setTimeout(callback, 0); },
@@ -230,4 +240,36 @@ test("workspace normalizes duplicate and malformed saved channel records", async
   assert.equal(card.children[1].children[1].value.length, 32);
   assert.equal(card.children[2].children[1].value.length, 500);
   assert.equal(card.children[3].children[1].value, "1000000000");
+});
+
+
+test("external channel status changes preserve an unsaved note input", async () => {
+  const harness = createWorkspaceHarness({
+    initialStorage: {
+      tt_workspace_v1: {
+        notificationsEnabled: true,
+        channels: [{ name: "alice", note: "saved note", group: "friends", notify: true }]
+      },
+      tt_observations_v1: [],
+      tt_player_history_v1: [],
+      tt_channel_status_v1: {
+        alice: { isLive: false, updatedAt: Date.now() - 1000, viewerCount: null, category: "" }
+      }
+    }
+  });
+
+  await harness.waitFor(() => harness.elements.get("savedChannels")?.children.length === 1);
+  const card = harness.elements.get("savedChannels").children[0];
+  const noteInput = card.children[2].children[1];
+  noteInput.value = "text still being typed";
+  const statusNode = card.children[0].children[1];
+
+  await harness.writeStorage("tt_channel_status_v1", {
+    alice: { isLive: true, updatedAt: Date.now(), viewerCount: 123, category: "Just Chatting" }
+  });
+
+  await harness.waitFor(() => statusNode.textContent === "Последний статус: эфир");
+  assert.equal(harness.elements.get("savedChannels").children[0], card);
+  assert.equal(card.children[2].children[1], noteInput);
+  assert.equal(noteInput.value, "text still being typed");
 });
