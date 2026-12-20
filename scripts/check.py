@@ -45,7 +45,7 @@ def main() -> None:
     required = [
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
-        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js",
+        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -224,7 +224,7 @@ def main() -> None:
                 fail("В архиве отсутствует папка Twitch-Tuner/ или manifest.json внутри неё")
             if any(name.startswith(("Twitch-Tuner/.github/", "Twitch-Tuner/scripts/", "Twitch-Tuner/store-assets/")) for name in names):
                 fail("В установочный ZIP попали файлы разработки")
-            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js"):
+            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md"):
                 if "Twitch-Tuner/" + runtime_file not in names:
                     fail(f"В ZIP отсутствует модуль рабочей панели: {runtime_file}")
             zipped_manifest = json.loads(archive.read("Twitch-Tuner/manifest.json").decode("utf-8"))
