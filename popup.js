@@ -71,10 +71,8 @@ async function checkForUpdates() {
   button.textContent = "Проверяю…";
   status.textContent = "Проверяю GitHub Releases. Никаких фоновых запросов.";
   try {
-    let permitted = await chrome.permissions.contains({ origins: [GITHUB_API_ORIGIN] });
-    if (!permitted) {
-      permitted = await chrome.permissions.request({ origins: [GITHUB_API_ORIGIN] });
-    }
+    // Keep the permission prompt directly inside the click handler's user gesture.
+    const permitted = await chrome.permissions.request({ origins: [GITHUB_API_ORIGIN] });
     if (!permitted) {
       title.textContent = `Установлена версия v${chrome.runtime.getManifest().version}`;
       status.textContent = "Доступ к GitHub API не выдан. Открою страницу релизов для ручной проверки.";
