@@ -25,7 +25,8 @@
     mutedWords: "",
     highlightedWords: "",
     hideRepeatedMessages: false,
-    viewerComparisonEnabled: true
+    viewerComparisonEnabled: true,
+    blockTwitchAds: true
   };
 
   const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
@@ -47,6 +48,19 @@
   const WATCHDOG_INTERVAL_MS = 5000;
   const FREEZE_THRESHOLD_MS = 18000;
   const RECOVERY_GRACE_MS = 14000;
+
+  const ADBLOCK_CONFIG_CHANNEL = "twitch-tuner:adblock-config:v1";
+  function sendAdBlockConfig(enabled) {
+    try { window.postMessage({ channel: ADBLOCK_CONFIG_CHANNEL, enabled: Boolean(enabled) }, location.origin); }
+    catch (_) {}
+  }
+  // Send the preference before Twitch creates its page-world player worker.
+  try {
+    chrome.storage.local.get(["enabled", "blockTwitchAds"], (stored) => {
+      const storageError = chrome.runtime.lastError;
+      sendAdBlockConfig(storageError ? true : stored.enabled !== false && stored.blockTwitchAds !== false);
+    });
+  } catch (_) { sendAdBlockConfig(true); }
 
   let settings = { ...DEFAULTS };
   let root = document.documentElement;
@@ -95,6 +109,7 @@
   const CHAT_QUEUE_LIMIT = 240;
   const CHAT_BATCH_SIZE = 60;
   let chatFrame = 0;
+  let chatProcessingRevision = 0;
   let previewListenersAttached = false;
   let mediaListenersAttached = false;
   let bridgeRequestSequence = 0;
@@ -888,6 +903,7 @@
   function chatNeedsProcessing() {
     if (!settings.enabled || settings.hideChat || document.visibilityState !== "visible") return false;
     return Boolean(
+      window.TwitchTunerEmotes?.hasEmotes() ||
       chatFilters.mutedUsers.size || chatFilters.highlightedUsers.size || chatFilters.mutedWords.length ||
       chatFilters.highlightedWords.length || settings.hideRepeatedMessages
     );
@@ -915,7 +931,7 @@
     if (!(message instanceof HTMLElement) || !message.matches(MESSAGE_SELECTOR)) return;
     const user = getMessageUser(message);
     const text = getMessageText(message);
-    const signature = `${user}\u0000${text}`;
+    const signature = `${user}\u0000${text}\u0000${chatProcessingRevision}`;
     if (message.dataset.ttProcessed === signature) return;
     message.dataset.ttProcessed = signature;
     message.classList.remove("tt-chat-filtered", "tt-chat-highlighted");
@@ -945,6 +961,7 @@
         }
       }
     }
+    window.TwitchTunerEmotes?.renderMessage(message);
   }
 
   function scheduleChatBatch() {
@@ -1061,6 +1078,18 @@
     }, 12000);
   }
 
+  document.addEventListener("tt-emotes-updated", () => {
+    chatProcessingRevision += 1;
+    if (!settings.enabled || settings.hideChat) return;
+    attachChatTools();
+    const target = findChatContainer();
+    if (!target) return;
+    const existing = target.querySelectorAll(MESSAGE_SELECTOR);
+    for (let index = Math.max(0, existing.length - 120); index < existing.length; index += 1) {
+      enqueueChatMessage(existing[index]);
+    }
+  });
+
   function onVisibilityChange() {
     if (document.visibilityState !== "visible") {
       stopWatchdog();
@@ -1094,6 +1123,7 @@
     attachChatTools();
     syncDisabledChatPlaceholder();
     syncViewerSources();
+    window.TwitchTunerEmotes?.syncChannel();
   }, 700), { passive: true });
   document.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
@@ -1101,6 +1131,7 @@
       if (chatNeedsProcessing()) window.setTimeout(attachChatTools, 900);
       if (settings.enabled && settings.hideChat) window.setTimeout(syncDisabledChatPlaceholder, 900);
       if (settings.enabled && settings.viewerComparisonEnabled) window.setTimeout(syncViewerSources, 900);
+      window.setTimeout(() => window.TwitchTunerEmotes?.syncChannel(), 900);
     }
   }, { capture: true, passive: true });
 
@@ -1443,6 +1474,12 @@
     }
     if (!Object.keys(changed).length) return;
     settings = { ...settings, ...changed };
+    if ("enabled" in changed || "blockTwitchAds" in changed) {
+      sendAdBlockConfig(settings.enabled && settings.blockTwitchAds);
+    }
+    if ("enabled" in changed || "hideChat" in changed) {
+      window.TwitchTunerEmotes?.setEnabled(settings.enabled && !settings.hideChat);
+    }
     if (!root) root = document.documentElement;
     const filterSettingsChanged = ["mutedUsers", "highlightedUsers", "mutedWords", "highlightedWords", "hideRepeatedMessages"].some((key) => key in changed);
     if (filterSettingsChanged) refreshChatFilterCache();
@@ -1531,6 +1568,8 @@
     try { settings = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) }; }
     catch (error) { console.warn("Twitch Tuner: не удалось загрузить настройки.", error); }
     refreshChatFilterCache();
+    sendAdBlockConfig(settings.enabled && settings.blockTwitchAds);
+    window.TwitchTunerEmotes?.initialize(settings.enabled && !settings.hideChat);
     applyPageClasses();
     syncPreviewListeners();
     syncMediaListeners();
