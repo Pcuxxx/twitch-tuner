@@ -146,3 +146,40 @@ input[type="range"] { display: block; width: 100%; margin: 10px 0 0; accent-colo
 .update-button:disabled { opacity: .6; cursor: wait; }
 .update-button.download { border-color: #8b67b0; background: #39294a; color: #f0e5fa; }
 .update-button[hidden] { display: none; }
+
+
+/* Live player telemetry, refreshed only while the extension popup is open. */
+.telemetry-stamp {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -2px 2px 10px;
+  color: #8d8498;
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.telemetry-stamp::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #8bd8b5;
+  box-shadow: 0 0 0 3px #8bd8b51c;
+}
+.state-value[data-state="playing"],
+#playerStateBadge[data-state="playing"] { color: #8bd8b5; }
+.state-value[data-state="dropped-frames"],
+.state-value[data-state="buffering"],
+.state-value[data-state="no-new-frames"],
+.state-value[data-state="frozen"],
+#playerStateBadge[data-state="dropped-frames"],
+#playerStateBadge[data-state="buffering"],
+#playerStateBadge[data-state="no-new-frames"],
+#playerStateBadge[data-state="frozen"] { color: #f0bf78; }
+.state-value[data-state="paused"],
+.state-value[data-state="not-found"],
+.state-value[data-state="ended"],
+#playerStateBadge[data-state="paused"],
+#playerStateBadge[data-state="not-found"],
+#playerStateBadge[data-state="ended"] { color: #aaa1b2; }
