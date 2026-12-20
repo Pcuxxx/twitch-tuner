@@ -12,11 +12,159 @@
     samples: [],
     playerHistory: [],
     channelStatuses: {},
+    profileChannel: "",
     tabId: null
   };
 
   function normalizeChannel(value) {
     return String(value || "").trim().replace(/^@/, "").toLowerCase();
+  }
+
+  function normalizeWorkspaceChannels(value) {
+    if (!Array.isArray(value)) return [];
+    const result = [];
+    const seen = new Set();
+    for (const item of value.slice(0, MAX_SAVED_CHANNELS * 2)) {
+      if (!item || typeof item !== "object") continue;
+      const name = normalizeChannel(item.name);
+      if (!/^[a-z0-9_]{2,25}$/.test(name) || seen.has(name)) continue;
+      seen.add(name);
+      const threshold = Number(item.viewerThreshold);
+      const addedAt = Number(item.addedAt);
+      result.push({
+        name,
+        note: typeof item.note === "string" ? item.note.slice(0, 500) : "",
+        group: typeof item.group === "string" ? item.group.trim().slice(0, 32) : "",
+        viewerThreshold: Number.isFinite(threshold) && threshold > 0
+          ? Math.min(1_000_000_000, Math.round(threshold)) : 0,
+        notify: item.notify !== false,
+        addedAt: Number.isFinite(addedAt) && addedAt > 0 ? addedAt : Date.now()
+      });
+      if (result.length >= MAX_SAVED_CHANNELS) break;
+    }
+    return result;
+  }
+
+  function normalizeSamples(value) {
+    if (!Array.isArray(value)) return [];
+    const now = Date.now();
+    const oldestAllowed = now - 30 * 24 * 60 * 60 * 1000;
+    const result = [];
+    for (const sample of value.slice(-2400)) {
+      if (!sample || typeof sample !== "object") continue;
+      const capturedAt = Number(sample.capturedAt);
+      if (!Number.isFinite(capturedAt) || capturedAt < oldestAllowed || capturedAt > now + 60000) continue;
+      if (sample.type === "channel") {
+        const channel = normalizeChannel(sample.channel || sample.key);
+        if (!/^[a-z0-9_]{2,25}$/.test(channel)) continue;
+        const viewerCount = sample.viewerCount === null || sample.viewerCount === undefined
+          ? null : Number(sample.viewerCount);
+        result.push({
+          type: "channel", key: channel, channel,
+          title: String(sample.title || "").slice(0, 180),
+          pageTitle: String(sample.pageTitle || "").slice(0, 180),
+          category: String(sample.category || "").slice(0, 100),
+          viewerCount: Number.isFinite(viewerCount) && viewerCount >= 0
+            ? Math.min(1_000_000_000, Math.round(viewerCount)) : null,
+          isLive: Boolean(sample.isLive),
+          statusKnown: Boolean(sample.statusKnown),
+          capturedAt,
+          sourcePath: String(sample.sourcePath || "/").slice(0, 180)
+        });
+      } else if (sample.type === "category") {
+        const key = String(sample.key || "").trim().toLowerCase();
+        if (!/^[a-z0-9_-]{2,100}$/.test(key)) continue;
+        const viewers = sample.sampleViewerCount === null || sample.sampleViewerCount === undefined
+          ? null : Number(sample.sampleViewerCount);
+        const visible = sample.visibleChannelCount === null || sample.visibleChannelCount === undefined
+          ? null : Number(sample.visibleChannelCount);
+        result.push({
+          type: "category", key,
+          name: String(sample.name || key).slice(0, 100),
+          sampleViewerCount: Number.isFinite(viewers) && viewers >= 0
+            ? Math.min(1_000_000_000, Math.round(viewers)) : null,
+          visibleChannelCount: Number.isFinite(visible) && visible >= 0
+            ? Math.min(500, Math.round(visible)) : null,
+          capturedAt,
+          sourcePath: String(sample.sourcePath || "/").slice(0, 180)
+        });
+      }
+      if (result.length >= 1200) break;
+    }
+    return result.slice(-1200);
+  }
+
+  function normalizePlayerHistory(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter((sample) => sample && typeof sample === "object" &&
+      Number.isFinite(sample.capturedAt) && sample.capturedAt > 0)
+      .slice(-60)
+      .map((sample) => ({
+        capturedAt: Number(sample.capturedAt),
+        channel: normalizeChannel(sample.channel),
+        width: Number.isFinite(Number(sample.width)) ? Math.max(0, Math.min(10000, Math.round(Number(sample.width)))) : 0,
+        height: Number.isFinite(Number(sample.height)) ? Math.max(0, Math.min(10000, Math.round(Number(sample.height)))) : 0,
+        fpsEstimate: Number.isFinite(sample.fpsEstimate) ? Math.max(0, Math.min(240, sample.fpsEstimate)) : null,
+        droppedSincePrevious: Number.isFinite(sample.droppedSincePrevious) ? Math.max(0, sample.droppedSincePrevious) : null,
+        bufferSeconds: Number.isFinite(sample.bufferSeconds) ? Math.max(0, Math.min(600, sample.bufferSeconds)) : null,
+        paused: Boolean(sample.paused)
+      }));
+  }
+
+  function normalizeChannelStatuses(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const result = Object.create(null);
+    for (const [rawName, rawStatus] of Object.entries(value).slice(-300)) {
+      const name = normalizeChannel(rawName);
+      const updatedAt = Number(rawStatus?.updatedAt);
+      if (!/^[a-z0-9_]{2,25}$/.test(name) || !rawStatus || typeof rawStatus !== "object" ||
+          !Number.isFinite(updatedAt) || updatedAt <= 0) continue;
+      result[name] = {
+        isLive: Boolean(rawStatus.isLive),
+        updatedAt,
+        viewerCount: rawStatus.viewerCount === null || rawStatus.viewerCount === undefined
+          ? null : Number.isFinite(Number(rawStatus.viewerCount))
+            ? Math.max(0, Math.min(1_000_000_000, Math.round(Number(rawStatus.viewerCount)))) : null,
+        category: String(rawStatus.category || "").slice(0, 100)
+      };
+    }
+    return result;
+  }
+
+  const pendingStorageValues = Object.create(null);
+  let storageRefreshFrame = 0;
+
+  function flushStorageRefresh() {
+    storageRefreshFrame = 0;
+    if (Object.prototype.hasOwnProperty.call(pendingStorageValues, SAMPLES_KEY)) {
+      state.samples = normalizeSamples(pendingStorageValues[SAMPLES_KEY]);
+      renderRadar();
+      renderCategories();
+      if (state.profileChannel) renderChannelHistory(state.profileChannel);
+      byId("workspaceStatus").textContent = state.samples.length + " локальных замеров";
+    }
+    if (Object.prototype.hasOwnProperty.call(pendingStorageValues, CHANNEL_STATUS_KEY)) {
+      state.channelStatuses = normalizeChannelStatuses(pendingStorageValues[CHANNEL_STATUS_KEY]);
+      renderChannels();
+    }
+    if (Object.prototype.hasOwnProperty.call(pendingStorageValues, PLAYER_HISTORY_KEY)) {
+      state.playerHistory = normalizePlayerHistory(pendingStorageValues[PLAYER_HISTORY_KEY]);
+      renderPlayerHistory();
+    }
+    for (const key of [SAMPLES_KEY, CHANNEL_STATUS_KEY, PLAYER_HISTORY_KEY]) delete pendingStorageValues[key];
+  }
+
+  function handleStorageChanges(changes, area) {
+    if (area !== "local" || !changes) return;
+    let relevant = false;
+    for (const key of [SAMPLES_KEY, CHANNEL_STATUS_KEY, PLAYER_HISTORY_KEY]) {
+      if (Object.prototype.hasOwnProperty.call(changes, key)) {
+        pendingStorageValues[key] = changes[key].newValue;
+        relevant = true;
+      }
+    }
+    if (!relevant || storageRefreshFrame) return;
+    storageRefreshFrame = window.requestAnimationFrame(flushStorageRefresh);
   }
 
   function isTwitchUrl(url) {
@@ -52,21 +200,15 @@
     const workspace = stored[WORKSPACE_KEY] && typeof stored[WORKSPACE_KEY] === "object"
       ? stored[WORKSPACE_KEY] : {};
     state.workspace = {
-      channels: Array.isArray(workspace.channels) ? workspace.channels.filter((item) =>
-        item && /^[a-z0-9_]{2,25}$/.test(normalizeChannel(item.name))
-      ).slice(0, MAX_SAVED_CHANNELS) : [],
+      channels: normalizeWorkspaceChannels(workspace.channels),
       multiviewChannels: Array.isArray(workspace.multiviewChannels)
-        ? workspace.multiviewChannels.map(normalizeChannel).filter((name) => /^[a-z0-9_]{2,25}$/.test(name)).slice(0, 4) : [],
+        ? [...new Set(workspace.multiviewChannels.map(normalizeChannel)
+          .filter((name) => /^[a-z0-9_]{2,25}$/.test(name)))].slice(0, 4) : [],
       notificationsEnabled: workspace.notificationsEnabled !== false
     };
-    state.samples = Array.isArray(stored[SAMPLES_KEY]) ? stored[SAMPLES_KEY].filter((sample) =>
-      sample && typeof sample === "object" && Number.isFinite(sample.capturedAt) &&
-      ["channel", "category"].includes(sample.type)
-    ).slice(-1200) : [];
-    state.playerHistory = Array.isArray(stored[PLAYER_HISTORY_KEY])
-      ? stored[PLAYER_HISTORY_KEY].filter((sample) => sample && Number.isFinite(sample.capturedAt)).slice(-60) : [];
-    state.channelStatuses = stored[CHANNEL_STATUS_KEY] && typeof stored[CHANNEL_STATUS_KEY] === "object"
-      ? stored[CHANNEL_STATUS_KEY] : {};
+    state.samples = normalizeSamples(stored[SAMPLES_KEY]);
+    state.playerHistory = normalizePlayerHistory(stored[PLAYER_HISTORY_KEY]);
+    state.channelStatuses = normalizeChannelStatuses(stored[CHANNEL_STATUS_KEY]);
     byId("workspaceVersion").textContent = "v" + chrome.runtime.getManifest().version;
     renderAll();
   }
@@ -392,6 +534,7 @@
   }
 
   function renderPlayerSnapshot(snapshot) {
+    state.profileChannel = normalizeChannel(snapshot?.channel?.channel);
     const profile = byId("channelProfile");
     profile.replaceChildren();
     if (!snapshot?.ok) {
@@ -544,9 +687,13 @@
     const tabId = Number(params.get("tabId"));
     state.tabId = Number.isInteger(tabId) && tabId > 0 ? tabId : null;
     bindEvents();
+    chrome.storage.onChanged.addListener(handleStorageChanges);
     await loadData();
     try {
       await sendToTwitch({ type: "TT_CAPTURE_PAGE_DATA" });
+      // Background storage completes before the message reply. Re-read so the
+      // first workspace view includes the samples just collected from Twitch.
+      await loadData();
     } catch (_) {
       // Workspace can still be used without an open Twitch tab.
     }
