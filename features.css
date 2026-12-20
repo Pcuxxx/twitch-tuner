@@ -6,6 +6,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
   padding: 14px;
   color: #f3f1f8;
   background: #101015;
@@ -15,11 +16,15 @@
   font: 13px/1.45 "Segoe UI", Inter, system-ui, sans-serif;
 }
 .tt-multiview__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(160px, auto) 1fr auto;
   align-items: center;
   gap: 14px;
   padding: 2px 2px 13px;
+  background: #101015;
   border-bottom: 1px solid #302c35;
 }
 .tt-multiview__title { font-size: 15px; font-weight: 700; }
@@ -33,19 +38,24 @@
   cursor: pointer;
 }
 .tt-multiview__grid {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-width: 812px;
+  min-height: 672px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(400px, 1fr));
+  grid-template-rows: repeat(2, minmax(330px, 1fr));
   gap: 12px;
   padding-top: 12px;
+}
+.tt-multiview__grid[data-count="2"] {
+  min-height: 330px;
+  grid-template-rows: minmax(330px, 1fr);
 }
 .tt-multiview__card {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+  min-width: 400px;
+  min-height: 330px;
   overflow: hidden;
   background: #17151b;
   border: 1px solid #36303d;
@@ -62,8 +72,9 @@
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 0;
-  flex: 1 1 auto;
+  min-width: 400px;
+  min-height: 300px;
+  flex: 1 0 300px;
   border: 0;
   background: #000;
 }
@@ -71,7 +82,4 @@
   .tt-multiview { inset: 6px; padding: 8px; }
   .tt-multiview__bar { grid-template-columns: 1fr auto; gap: 6px; }
   .tt-multiview__note { grid-column: 1 / -1; grid-row: 2; }
-}
-@media (max-width: 560px) {
-  .tt-multiview__grid { grid-template-columns: 1fr; grid-template-rows: repeat(4, minmax(140px, 1fr)); overflow: auto; }
 }
