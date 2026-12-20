@@ -140,7 +140,16 @@ function createWorkspaceHarness({ initialStorage = {}, captureSample = null } = 
     }
   }
 
-  return { storage, elements, waitFor, get captureCount() { return captureCount; } };
+  return {
+    storage, elements, waitFor,
+    async writeStorage(key, value) {
+      const oldValue = storage[key];
+      storage[key] = structuredClone(value);
+      const changes = { [key]: { oldValue, newValue: structuredClone(value) } };
+      for (const listener of storageListeners) listener(changes, "local");
+    },
+    get captureCount() { return captureCount; }
+  };
 }
 
 function channelSample(channel, capturedAt = Date.now()) {
@@ -182,22 +191,14 @@ test("workspace receives external observations without replacing unsaved Multivi
 
   const next = [...harness.storage.tt_observations_v1, channelSample("bob", Date.now() + 1)];
   harness.storage.tt_observations_v1 = structuredClone(next);
-  for (const listener of []) listener();
-  // Trigger the registered extension storage event with the same shape Chrome provides.
-  const source = fs.readFileSync(path.join(__dirname, "..", "workspace.js"), "utf8");
-  assert.match(source, /chrome\.storage\.onChanged\.addListener\(handleStorageChanges\)/);
-  // The fake storage listener is also invoked by this write through chrome.storage.local.set.
-  await chromeStorageWrite(harness, "tt_observations_v1", next);
+  // Trigger the same local storage change event that a second Twitch tab produces.
+  await harness.writeStorage("tt_observations_v1", next);
 
   await harness.waitFor(() => harness.elements.get("radarList")?.children.length === 2);
   assert.equal(editor.value, "alice\nbob");
   assert.equal(harness.elements.get("workspaceStatus").textContent, "2 локальных замеров");
 });
 
-async function chromeStorageWrite(harness, key, value) {
-  // The harness exposes the same event path by using its fake storage write hook.
-  await harness.writeStorage(key, value);
-}
 
 test("workspace normalizes duplicate and malformed saved channel records", async () => {
   const harness = createWorkspaceHarness({
