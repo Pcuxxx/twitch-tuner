@@ -27,7 +27,13 @@
   }
 
   function channelFromPath(pathname = location.pathname) {
-    const first = String(pathname).split("/").filter(Boolean)[0] || "";
+    let path = "";
+    try {
+      path = new URL(String(pathname || "/"), location.origin).pathname;
+    } catch (_) {
+      return "";
+    }
+    const first = path.split("/").filter(Boolean)[0] || "";
     const name = normalizeChannel(first);
     if (!/^[a-z0-9_]{2,25}$/.test(name) || RESERVED_PATHS.has(name)) return "";
     return name;
