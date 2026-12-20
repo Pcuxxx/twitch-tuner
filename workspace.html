@@ -35,7 +35,7 @@
       <div class="notice"><b>Как это работает</b><span>Радар не сканирует весь Twitch. Он собирает данные с открытых тобой страниц каталога и сравнивает повторные замеры. Пока история короткая, рост не рассчитывается.</span></div>
       <div class="toolbar">
         <label class="search-box"><span>Поиск</span><input id="radarSearch" type="search" placeholder="Название канала"></label>
-        <label class="select-box"><span>Сортировка</span><select id="radarSort"><option value="viewers">Больше зрителей</option><option value="growth">Быстрее растут</option><option value="recent">Недавно замечены</option></select></label>
+        <label class="select-box"><span>Сортировка</span><select id="radarSort"><option value="viewers">Больше зрителей</option><option value="growth">Быстрее растут</option><option value="small">Мало зрителей</option><option value="recent">Недавно замечены</option></select></label>
       </div>
       <div class="card-list" id="radarList"></div>
       <p class="empty-state" id="radarEmpty" hidden>Пока нет данных. Открой Twitch → «Обзор» или страницу категории. Радар соберёт видимые карточки автоматически.</p>
@@ -84,6 +84,9 @@
         <article class="metric"><span>Воспроизведение</span><b>—</b></article>
       </div>
       <p class="inline-status" id="playerStatus">Показатели читаются из активного видеоплеера. Никакие настройки Twitch не меняются.</p>
+      <div class="subheading"><h3>История замеров плеера</h3></div>
+      <div class="card-list" id="playerHistory"></div>
+      <p class="empty-state" id="playerHistoryEmpty" hidden>Замеров пока нет. Нажми «Снять замер».</p>
       <div class="subheading"><h3>История канала</h3></div>
       <div class="card-list" id="channelHistory"></div>
       <p class="empty-state" id="historyEmpty" hidden>Для этого канала пока нет сохранённых замеров.</p>
