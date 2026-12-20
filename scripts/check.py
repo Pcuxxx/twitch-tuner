@@ -142,7 +142,7 @@ def main() -> None:
         if marker not in background_js:
             fail(f"В background отсутствует внешний источник: {marker}")
     for marker in ("readResponseTextLimited", "MAX_METRIC_RESPONSE_BYTES", "MAX_EMOTE_RESPONSE_BYTES",
-                   "externalMetricRequests", "emoteApiRequests", 'redirect: "error"'):
+                   "externalMetricRequests", "emoteApiRequests", "externalCacheGeneration", "externalCacheInvalidation", 'redirect: "error"'):
         if marker not in background_js:
             fail("Не найдена защита внешних API-запросов: " + marker)
     popup_js = (ROOT / "popup.js").read_text(encoding="utf-8")
