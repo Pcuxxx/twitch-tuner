@@ -184,11 +184,12 @@ test("concurrent external metric checks deduplicate calls and protect API creden
   const requestCounts = new Map();
   const requestOptions = new Map();
   const harness = createHarness(async (url, init) => {
-    const key = new URL(url).pathname;
+    const parsedUrl = new URL(url);
+    const key = parsedUrl.hostname + parsedUrl.pathname;
     requestCounts.set(key, (requestCounts.get(key) || 0) + 1);
     requestOptions.set(key, init);
 
-    if (key.includes("twitchtracker")) {
+    if (parsedUrl.hostname === "twitchtracker.com") {
       return new Response(JSON.stringify({ data: { average_viewers: 123 } }), {
         status: 200,
         headers: { "content-type": "application/json" }
@@ -224,9 +225,9 @@ test("concurrent external metric checks deduplicate calls and protect API creden
   assert.equal(first.streamsCharts.value, 456);
   for (const [pathname, count] of requestCounts) assert.equal(count, 1, pathname);
 
-  const trackerOptions = [...requestOptions.entries()].find(([pathname]) => pathname.includes("twitchtracker"))?.[1];
+  const trackerOptions = [...requestOptions.entries()].find(([key]) => key.startsWith("twitchtracker.com/"))?.[1];
   const authenticatedOptions = [...requestOptions.entries()].filter(([pathname]) =>
-    pathname.includes("/api/v2/channels/") || pathname.includes("/streams-extra/")
+    key.includes("/api/v2/channels/") || key.includes("/streams-extra/")
   ).map(([, options]) => options);
   assert.equal(trackerOptions?.redirect, "follow");
   assert.equal(authenticatedOptions.length, 2);
