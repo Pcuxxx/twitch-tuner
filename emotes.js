@@ -31,7 +31,7 @@
 
   function validName(value) {
     const name = String(value || "").trim();
-    return /^[A-Za-z0-9_-]{2,40}$/.test(name) ? name : "";
+    return /^[A-Za-z0-9_:!?-]{1,40}$/.test(name) && /[A-Za-z0-9]/.test(name) ? name : "";
   }
   function sevenUrl(item, id) {
     const files = Array.isArray(item?.host?.files) ? item.host.files : [];
@@ -238,12 +238,19 @@
   function replaceText(node) {
     const value=node.nodeValue||"";
     if(!value||value.length>1500||/(?:https?:\/\/|www\.)/i.test(value))return false;
-    const regex=/[A-Za-z0-9_-]{2,40}/g,matches=[];
+    const regex=/\S+/g,matches=[];
     let match;
     while((match=regex.exec(value))){
-      const start=match.index,end=start+match[0].length;
-      if((start&&/[A-Za-z0-9_-]/.test(value[start-1]))||(end<value.length&&/[A-Za-z0-9_-]/.test(value[end])))continue;
-      const item=state.index.get(match[0]);if(item)matches.push({start,end,item});
+      const token=match[0],base=match.index;
+      let item=state.index.get(token),start=0,end=token.length;
+      // Preserve exact punctuation-based emote names first (:tf:, D:, c!).
+      // Only trim sentence punctuation when the full token is not an emote.
+      if(!item){
+        while(start<end&&/[.,!?;()[\]{}"'“”<>…]/.test(token[start]))start++;
+        while(end>start&&/[.,!?;()[\]{}"'“”<>…]/.test(token[end-1]))end--;
+        if(start<end)item=state.index.get(token.slice(start,end));
+      }
+      if(item)matches.push({start:base+start,end:base+end,item});
     }
     if(!matches.length)return false;
     const fragment=document.createDocumentFragment();let cursor=0;
