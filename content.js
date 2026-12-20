@@ -24,7 +24,11 @@
     highlightedUsers: "",
     mutedWords: "",
     highlightedWords: "",
-    hideRepeatedMessages: false
+    hideRepeatedMessages: false,
+    viewerComparisonEnabled: true,
+    streamsChartsClientId: "",
+    streamschartsToken: "",
+    streamsChartsRefreshMinutes: 60
   };
 
   const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
@@ -1092,12 +1096,14 @@
   window.addEventListener("popstate", () => window.setTimeout(() => {
     attachChatTools();
     syncDisabledChatPlaceholder();
+    syncViewerSources();
   }, 700), { passive: true });
   document.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
     if (event.target.closest('a[href^="/"]')) {
       if (chatNeedsProcessing()) window.setTimeout(attachChatTools, 900);
       if (settings.enabled && settings.hideChat) window.setTimeout(syncDisabledChatPlaceholder, 900);
+      if (settings.enabled && settings.viewerComparisonEnabled) window.setTimeout(syncViewerSources, 900);
     }
   }, { capture: true, passive: true });
 
@@ -1127,6 +1133,239 @@
     };
   }
 
+
+  // External audience figures are placed beside Twitch's native counter.
+  // The original Twitch DOM node is never edited, hidden, replaced or moved.
+  const VIEWER_COUNTER_SELECTORS = [
+    '[data-a-target="animated-channel-viewers-count"]',
+    '[data-a-target="channel-viewers-count"]',
+    '[data-test-selector="channel-viewers-count"]',
+    '[data-a-target="live-channel-viewers-count"]'
+  ];
+  const VIEWER_ROUTE_DENYLIST = new Set([
+    "directory", "downloads", "jobs", "p", "search", "settings",
+    "subscriptions", "wallet", "inventory", "videos", "moderator"
+  ]);
+  let viewerSourcesNode = null;
+  let viewerSourcesHost = null;
+  let viewerSourcesObserver = null;
+  let viewerSourcesSyncTimer = 0;
+  let viewerSourcesRefreshTimer = 0;
+  let viewerSourcesInFlight = false;
+  let viewerSourcesChannel = "";
+
+  function getCurrentChannelLogin() {
+    const parts = location.pathname.split("/").filter(Boolean);
+    const channel = String(parts[0] || "").toLowerCase();
+    if (!/^[a-z0-9_]{2,25}$/.test(channel) || VIEWER_ROUTE_DENYLIST.has(channel)) return "";
+    if (parts.length > 1 && parts[1] !== "") return "";
+    return channel;
+  }
+
+  function findNativeViewerCounter() {
+    for (const selector of VIEWER_COUNTER_SELECTORS) {
+      const counter = document.querySelector(selector);
+      if (counter && !counter.closest("#tt-viewer-sources")) return counter;
+    }
+    return null;
+  }
+
+  function makeViewerSource(source, label, period, url) {
+    const link = document.createElement("a");
+    link.className = "tt-viewer-source tt-viewer-source--" + source;
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.dataset.source = source;
+    link.title = label;
+    const sourceLabel = document.createElement("span");
+    sourceLabel.className = "tt-viewer-source__label";
+    sourceLabel.textContent = source === "tracker" ? "TT" : "SC";
+    const value = document.createElement("strong");
+    value.className = "tt-viewer-source__value";
+    value.textContent = "—";
+    const suffix = document.createElement("span");
+    suffix.className = "tt-viewer-source__period";
+    suffix.textContent = period;
+    link.append(sourceLabel, value, suffix);
+    return link;
+  }
+
+  function createViewerSourcesNode(channel) {
+    const group = document.createElement("span");
+    group.id = "tt-viewer-sources";
+    group.className = "tt-viewer-sources";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Дополнительная статистика аудитории");
+    group.append(
+      makeViewerSource(
+        "tracker",
+        "TwitchTracker · среднее число зрителей за последние 30 дней, не live-счётчик",
+        "30D",
+        "https://twitchtracker.com/" + encodeURIComponent(channel)
+      ),
+      makeViewerSource(
+        "streamscharts",
+        "Streams Charts · последний доступный 5-минутный срез параллельных зрителей",
+        "5M",
+        "https://streamscharts.com/channels/" + encodeURIComponent(channel)
+      )
+    );
+    return group;
+  }
+
+  function formatViewerSourceValue(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0
+      ? Math.round(number).toLocaleString("ru-RU")
+      : "—";
+  }
+
+  function describeMetricTime(timestamp) {
+    if (!Number.isFinite(Number(timestamp))) return "время обновления неизвестно";
+    return new Date(Number(timestamp)).toLocaleString("ru-RU", {
+      day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+    });
+  }
+
+  function paintViewerSource(source, result) {
+    if (!viewerSourcesNode) return;
+    const link = viewerSourcesNode.querySelector('[data-source="' + source + '"]');
+    const valueNode = link?.querySelector(".tt-viewer-source__value");
+    if (!link || !valueNode) return;
+
+    const available = Boolean(result?.available);
+    valueNode.textContent = available ? formatViewerSourceValue(result.value) : "—";
+    link.classList.toggle("is-unavailable", !available);
+    link.classList.toggle("is-stale", result?.status === "stale");
+    if (source === "tracker") {
+      link.title = available
+        ? "TwitchTracker · среднее число зрителей за 30 дней · проверено " + describeMetricTime(result.updatedAt)
+        : "TwitchTracker · " + (result?.message || "данные недоступны");
+    } else {
+      link.title = available
+        ? "Streams Charts · 5-минутный срез от " + describeMetricTime(result.sampleAt) +
+          " · запрос проверен " + describeMetricTime(result.updatedAt)
+        : "Streams Charts · " + (result?.message || "данные недоступны");
+    }
+  }
+
+  function paintViewerSources(data) {
+    if (!viewerSourcesNode || !data?.ok) return;
+    paintViewerSource("tracker", data.tracker);
+    paintViewerSource("streamscharts", data.streamsCharts);
+  }
+
+  function requestViewerSources() {
+    if (!viewerSourcesNode || !viewerSourcesChannel || viewerSourcesInFlight ||
+        document.visibilityState !== "visible") return;
+    viewerSourcesInFlight = true;
+    for (const source of ["tracker", "streamscharts"]) {
+      const link = viewerSourcesNode.querySelector('[data-source="' + source + '"]');
+      if (link && !link.classList.contains("has-value")) {
+        link.title = link.title + " · обновление…";
+      }
+    }
+
+    chrome.runtime.sendMessage({
+      type: "TT_FETCH_EXTERNAL_METRICS",
+      channel: viewerSourcesChannel
+    }, (response) => {
+      const runtimeError = chrome.runtime.lastError;
+      viewerSourcesInFlight = false;
+      if (runtimeError || !response?.ok || response.channel !== viewerSourcesChannel) {
+        if (viewerSourcesNode) {
+          paintViewerSource("tracker", { available: false, message: "Не удалось связаться с модулем статистики." });
+          paintViewerSource("streamscharts", { available: false, message: "Не удалось связаться с модулем статистики." });
+        }
+        return;
+      }
+      paintViewerSources(response);
+      viewerSourcesNode.querySelectorAll(".tt-viewer-source").forEach((link) => {
+        link.classList.toggle("has-value", link.querySelector(".tt-viewer-source__value")?.textContent !== "—");
+      });
+    });
+  }
+
+  function stopViewerSourcesRefresh() {
+    if (viewerSourcesRefreshTimer) window.clearTimeout(viewerSourcesRefreshTimer);
+    viewerSourcesRefreshTimer = 0;
+  }
+
+  function scheduleViewerSourcesRefresh() {
+    stopViewerSourcesRefresh();
+    if (!viewerSourcesNode || document.visibilityState !== "visible") return;
+    // The background service worker keeps separate source caches:
+    // TwitchTracker is refreshed every 30 minutes, Streams Charts at the selected interval.
+    viewerSourcesRefreshTimer = window.setTimeout(() => {
+      requestViewerSources();
+      scheduleViewerSourcesRefresh();
+    }, 30 * 60 * 1000);
+  }
+
+  function ensureViewerSourcesObserver() {
+    if (viewerSourcesObserver || !document.documentElement) return;
+    viewerSourcesObserver = new MutationObserver(() => {
+      if (viewerSourcesNode?.isConnected) return;
+      queueViewerSourcesSync();
+    });
+    viewerSourcesObserver.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  function queueViewerSourcesSync(delay = 450) {
+    if (viewerSourcesSyncTimer) window.clearTimeout(viewerSourcesSyncTimer);
+    viewerSourcesSyncTimer = window.setTimeout(() => {
+      viewerSourcesSyncTimer = 0;
+      syncViewerSources();
+    }, delay);
+  }
+
+  function syncViewerSources() {
+    const channel = getCurrentChannelLogin();
+    const enabled = Boolean(settings.enabled && settings.viewerComparisonEnabled && channel);
+    if (!enabled) {
+      stopViewerSourcesRefresh();
+      viewerSourcesNode?.remove();
+      viewerSourcesNode = null;
+      viewerSourcesHost = null;
+      viewerSourcesChannel = "";
+      if (viewerSourcesObserver) viewerSourcesObserver.disconnect();
+      viewerSourcesObserver = null;
+      return;
+    }
+
+    ensureViewerSourcesObserver();
+    const nativeCounter = findNativeViewerCounter();
+    if (!nativeCounter?.parentElement) return;
+    const host = nativeCounter.parentElement;
+
+    if (!viewerSourcesNode || !viewerSourcesNode.isConnected || viewerSourcesHost !== host) {
+      viewerSourcesNode?.remove();
+      viewerSourcesNode = createViewerSourcesNode(channel);
+      viewerSourcesHost = host;
+      host.insertAdjacentElement("afterend", viewerSourcesNode);
+    } else if (viewerSourcesChannel !== channel) {
+      viewerSourcesNode.querySelectorAll(".tt-viewer-source").forEach((link) => {
+        link.querySelector(".tt-viewer-source__value").textContent = "—";
+      });
+    }
+
+    const channelChanged = viewerSourcesChannel !== channel;
+    viewerSourcesChannel = channel;
+    if (document.visibilityState === "visible" && (channelChanged || !viewerSourcesRefreshTimer)) {
+      requestViewerSources();
+      scheduleViewerSourcesRefresh();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      queueViewerSourcesSync(0);
+    } else {
+      stopViewerSourcesRefresh();
+    }
+  }, { passive: true });
+
   async function applySettings(next) {
     const changed = {};
     for (const [key, value] of Object.entries(next)) {
@@ -1149,6 +1388,9 @@
       attachChatTools();
     }
     if ("pauseWhenHidden" in changed || "enabled" in changed) onVisibilityChange();
+    if (["viewerComparisonEnabled", "streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes", "enabled"].some((key) => key in changed)) {
+      syncViewerSources();
+    }
     if ("freezeProtection" in changed || "autoQualityGuard" in changed || "enabled" in changed) {
       const needsSampling = settings.freezeProtection || settings.autoQualityGuard;
       if (!settings.enabled || !needsSampling) {
@@ -1218,6 +1460,7 @@
     syncDisabledChatPlaceholder();
     updateChannelFilterStyle();
     stopExistingPreviews();
+    syncViewerSources();
     attachChatTools();
     const video = getPlayerVideo();
     if (settings.enabled && (settings.freezeProtection || settings.autoQualityGuard) && video && !video.paused && document.visibilityState === "visible") {
