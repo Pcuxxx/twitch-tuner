@@ -45,93 +45,111 @@ let playerRefreshInFlight = false;
 let currentPageIsTwitch = false;
 let playerPopupClosing = false;
 
-const GITHUB_RELEASES_API = "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest";
-const GITHUB_API_ORIGIN = "https://api.github.com/*";
-let latestReleaseUrl = "";
-let latestAssetUrl = "";
+const SETTINGS_BACKUP_FORMAT = "twitch-tuner-settings";
+const SETTINGS_BACKUP_SCHEMA = 1;
+const ALLOWED_QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "720p60", "480p"]);
 
-function compareVersions(left, right) {
-  const a = String(left).replace(/^v/i, "").split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const b = String(right).replace(/^v/i, "").split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const difference = (a[index] || 0) - (b[index] || 0);
-    if (difference) return Math.sign(difference);
-  }
-  return 0;
+function setTransferStatus(message, isError = false) {
+  $("transferStatus").textContent = message;
+  $("transferStatus").classList.toggle("is-error", isError);
 }
 
-function openUpdateTarget() {
-  const url = latestAssetUrl || latestReleaseUrl || "https://github.com/Pcuxxx/twitch-tuner/releases/latest";
-  chrome.tabs.create({ url }).catch(() => {
-    window.open(url, "_blank", "noopener");
-  });
-}
-
-async function checkForUpdates() {
-  const button = $("checkUpdates");
-  const status = $("updateStatus");
-  const title = $("updateStatusTitle");
-  const download = $("downloadUpdate");
+async function exportSettingsBackup() {
+  const button = $("exportSettings");
   button.disabled = true;
-  download.hidden = true;
-  button.textContent = "Проверяю…";
-  status.textContent = "Проверяю GitHub Releases. Никаких фоновых запросов.";
   try {
-    // Keep the permission prompt directly inside the click handler's user gesture.
-    const permitted = await chrome.permissions.request({ origins: [GITHUB_API_ORIGIN] });
-    if (!permitted) {
-      title.textContent = `Установлена версия v${chrome.runtime.getManifest().version}`;
-      status.textContent = "Доступ к GitHub API не выдан. Открою страницу релизов для ручной проверки.";
-      latestReleaseUrl = "https://github.com/Pcuxxx/twitch-tuner/releases/latest";
-      latestAssetUrl = "";
-      download.hidden = false;
-      download.textContent = "Открыть релизы";
-      return;
-    }
-
-    const response = await fetch(GITHUB_RELEASES_API, {
-      headers: { Accept: "application/vnd.github+json" },
-      cache: "no-store"
-    });
-    if (response.status === 404) {
-      title.textContent = `Установлена версия v${chrome.runtime.getManifest().version}`;
-      status.textContent = "Публичных релизов пока нет. Исходники доступны на GitHub.";
-      latestReleaseUrl = "https://github.com/Pcuxxx/twitch-tuner/releases";
-      latestAssetUrl = "";
-      download.hidden = false;
-      download.textContent = "Открыть GitHub";
-      return;
-    }
-    if (!response.ok) throw new Error(`GitHub ответил HTTP ${response.status}`);
-
-    const release = await response.json();
-    const currentVersion = chrome.runtime.getManifest().version;
-    const latestVersion = String(release.tag_name || "").replace(/^v/i, "");
-    latestReleaseUrl = release.html_url || "https://github.com/Pcuxxx/twitch-tuner/releases/latest";
-    const zipAsset = (release.assets || []).find((asset) =>
-      asset.name === `Twitch-Tuner-v${latestVersion}.zip` || /Twitch-Tuner.*\.zip$/i.test(asset.name || "")
-    );
-    latestAssetUrl = zipAsset?.browser_download_url || "";
-
-    if (latestVersion && compareVersions(latestVersion, currentVersion) > 0) {
-      title.textContent = `Доступно обновление v${latestVersion}`;
-      status.textContent = "Скачай ZIP и замени файлы установленной распакованной версии. Браузер не разрешает расширению обновлять себя без подтверждения.";
-      download.textContent = "Скачать ZIP";
-      download.hidden = false;
-    } else {
-      title.textContent = `Установлена последняя версия v${currentVersion}`;
-      status.textContent = "Новых релизов нет. Следующую версию можно будет скачать здесь.";
-    }
+    await saveQueue;
+    const settings = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
+    const backup = {
+      format: SETTINGS_BACKUP_FORMAT,
+      schemaVersion: SETTINGS_BACKUP_SCHEMA,
+      exportedAt: new Date().toISOString(),
+      settings
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const date = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `Twitch-Tuner-settings-${date}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTransferStatus("Файл настроек сохранён. Теперь можно удалить тестовую версию и установить сборку из Edge Add-ons.");
   } catch (error) {
-    title.textContent = `Установлена версия v${chrome.runtime.getManifest().version}`;
-    status.textContent = `Не удалось проверить GitHub: ${error.message || "ошибка сети"}. Можно открыть страницу релизов вручную.`;
-    latestReleaseUrl = "https://github.com/Pcuxxx/twitch-tuner/releases/latest";
-    latestAssetUrl = "";
-    download.textContent = "Открыть релизы";
-    download.hidden = false;
+    console.error("Twitch Tuner: не удалось экспортировать настройки.", error);
+    setTransferStatus("Не удалось сохранить файл настроек. Попробуй ещё раз.", true);
   } finally {
     button.disabled = false;
-    button.textContent = "Проверить";
+  }
+}
+
+function sanitizeImportedSettings(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("В файле нет объекта с настройками.");
+  }
+
+  const source = input.settings && typeof input.settings === "object" ? input.settings : input;
+  const clean = { ...DEFAULTS };
+
+  for (const [key, fallback] of Object.entries(DEFAULTS)) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const value = source[key];
+
+    if (typeof fallback === "boolean") {
+      if (typeof value === "boolean") clean[key] = value;
+      continue;
+    }
+
+    if (typeof fallback === "string") {
+      if (typeof value !== "string") continue;
+      if (key === "quality") {
+        if (ALLOWED_QUALITY_MODES.has(value)) clean[key] = value;
+      } else {
+        const limit = key === "hiddenChannels" ? 2500 : 2000;
+        clean[key] = value.slice(0, limit);
+      }
+      continue;
+    }
+
+    if (key === "chatFontSize" && Number.isFinite(value)) {
+      clean.chatFontSize = Math.min(18, Math.max(11, Math.round(value)));
+    }
+  }
+
+  return clean;
+}
+
+async function importSettingsBackup(file) {
+  if (!file) return;
+  const button = $("importSettings");
+  button.disabled = true;
+  try {
+    if (file.size > 64 * 1024) throw new Error("Файл слишком большой. Ожидался JSON-файл настроек.");
+    const parsed = JSON.parse(await file.text());
+    if (parsed.format !== SETTINGS_BACKUP_FORMAT || parsed.schemaVersion !== SETTINGS_BACKUP_SCHEMA) {
+      throw new Error("Это не файл настроек Twitch Tuner или формат резервной копии не поддерживается.");
+    }
+
+    const restored = sanitizeImportedSettings(parsed);
+    window.clearTimeout(textSaveTimer);
+    textSaveTimer = 0;
+    await saveQueue;
+    await chrome.storage.local.set(restored);
+    await chrome.storage.local.remove("compactUI");
+    paint(restored);
+    await broadcastSettings(restored, true);
+    lastSavedSettings = { ...restored };
+    $("saveState").textContent = "Настройки восстановлены";
+    $("footerSaveState").textContent = "Импорт завершён";
+    setTransferStatus("Настройки восстановлены. Перезагрузи вкладку Twitch, если менялось отключение чата.");
+  } catch (error) {
+    console.error("Twitch Tuner: не удалось импортировать настройки.", error);
+    setTransferStatus(error.message || "Не удалось прочитать файл настроек.", true);
+  } finally {
+    button.disabled = false;
+    $("importSettingsFile").value = "";
   }
 }
 
@@ -529,8 +547,11 @@ function bindUiEvents() {
   $("runNetworkTest").addEventListener("click", runNetworkTest);
   $("applyQuality").addEventListener("click", applyQuality);
   $("recoverPlayer").addEventListener("click", recoverPlayer);
-  $("checkUpdates").addEventListener("click", checkForUpdates);
-  $("downloadUpdate").addEventListener("click", openUpdateTarget);
+  $("exportSettings").addEventListener("click", exportSettingsBackup);
+  $("importSettings").addEventListener("click", () => $("importSettingsFile").click());
+  $("importSettingsFile").addEventListener("change", (event) => {
+    importSettingsBackup(event.target.files?.[0]);
+  });
   $("checkChat").addEventListener("click", checkChat);
   $("freezeProtection").addEventListener("change", () => {
     $("autoReloadOnFreeze").disabled = !$("freezeProtection").checked;

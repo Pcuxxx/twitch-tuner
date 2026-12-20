@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish ZIP
+    name: Build and publish versioned packages
     runs-on: ubuntu-latest
     steps:
       - name: Get source
@@ -25,9 +25,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Validate project
+      - name: Validate project and build Edge Add-ons ZIP
         run: python scripts/check.py
-      - name: Build release ZIP
+      - name: Build developer ZIP
         run: python scripts/package.py
       - name: Read extension version
         id: version
@@ -43,6 +43,12 @@ jobs:
           target_commitish: main
           generate_release_notes: true
           make_latest: true
+          body: |
+            **Developer ZIP** — для ручного тестирования через edge://extensions.
+            **Edge Add-ons ZIP** — пакет для первоначальной загрузки или обновления через Microsoft Partner Center.
+            Обычная магазинная установка получает последующие обновления автоматически от Microsoft Edge.
           files: |
             dist/Twitch-Tuner-v${{ steps.version.outputs.version }}.zip
+            dist/Twitch-Tuner-Edge-Addons-v${{ steps.version.outputs.version }}.zip
+            dist/Twitch-Tuner-Edge-Addons-v${{ steps.version.outputs.version }}.sha256
             dist/SHA256SUMS.txt
