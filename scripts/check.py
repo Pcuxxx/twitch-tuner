@@ -173,6 +173,12 @@ def main() -> None:
     workspace_missing = sorted(workspace_referenced - set(workspace_ids))
     if workspace_missing:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
+    for marker in ("normalizeWorkspaceChannels", "normalizeSamples", "normalizePlayerHistory",
+                   "normalizeChannelStatuses", "handleStorageChanges",
+                   "chrome.storage.onChanged.addListener(handleStorageChanges)",
+                   "requestAnimationFrame(flushStorageRefresh)", "dataset.channelStatus"):
+        if marker not in workspace_js:
+            fail("В рабочей панели отсутствует защита/синхронизация данных: " + marker)
 
     emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
     for marker in ("tt_emote_engine_cache_v1", "api.7tv.app/v3/emote-sets/global",
