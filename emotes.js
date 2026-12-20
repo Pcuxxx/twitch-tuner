@@ -345,6 +345,7 @@
       state.channelEmotes=readCache(cached.emotes,"channel");rebuildIndex();
     }
     await loadChannel(channel);
+    schedulePartialCacheRetry();
   }
 
   function emoteNode(item) {
@@ -398,7 +399,7 @@
   }
   async function initialize(enabled=true) {
     state.enabled=Boolean(enabled);if(!state.enabled)return;
-    if(state.initialized){loadGlobal();syncChannel();return;}
+    if(state.initialized){loadGlobal();syncChannel();schedulePartialCacheRetry();return;}
     state.initialized=true;
     try{
       const stored=await chrome.storage.local.get(CACHE_KEY),cache=stored[CACHE_KEY];
