@@ -28,7 +28,7 @@ const DEFAULTS = Object.freeze({
   viewerComparisonEnabled: true,
   streamsChartsClientId: "",
   streamschartsToken: "",
-  streamsChartsRefreshMinutes: 60
+  streamsChartsRefreshMinutes: 360
 });
 
 let syncQueue = Promise.resolve();
@@ -199,7 +199,7 @@ async function fetchTwitchTrackerMetric(channel) {
 function parseStreamsChartsTime(value) {
   if (typeof value !== "string") return NaN;
   const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const withZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized) ? normalized : normalized + "Z";
+  const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : normalized + "Z";
   return new Date(withZone).getTime();
 }
 
