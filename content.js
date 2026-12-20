@@ -73,6 +73,9 @@
   let qualityToast = null;
   let pausedVideo = null;
   let shouldResumeVideo = false;
+  let resourceMetricsCache = null;
+  let resourceMetricsCacheAt = 0;
+  const RESOURCE_METRICS_CACHE_MS = 10000;
 
   // Chat processing is opt-in and limited to Twitch's message-list container.
   let chatObserver = null;
@@ -575,9 +578,18 @@
     document.addEventListener(name, handlePlayerMediaEvent, true);
   });
 
-  function resourceMetrics() {
-    const entries = performance.getEntriesByType("resource");
-    const media = entries.filter((entry) => /(?:ttvnw\.net|twitchcdn\.net|video-weaver|usher\.ttvnw\.net)/i.test(entry.name) && entry.duration > 0);
+  function resourceMetrics(force = false) {
+    const now = Date.now();
+    if (!force && resourceMetricsCache && now - resourceMetricsCacheAt < RESOURCE_METRICS_CACHE_MS) {
+      return { ...resourceMetricsCache };
+    }
+
+    // Only the most recent entries are useful for a live stream. Bound the work so a
+    // long-running Twitch tab does not make every popup refresh scan an ever-growing list.
+    const entries = performance.getEntriesByType("resource").slice(-250);
+    const media = entries.filter((entry) =>
+      /(?:ttvnw\.net|twitchcdn\.net|video-weaver|usher\.ttvnw\.net)/i.test(entry.name) && entry.duration > 0
+    );
     const median = (values) => {
       if (!values.length) return null;
       const sorted = [...values].sort((a, b) => a - b);
@@ -585,9 +597,12 @@
       return Math.round(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
     };
     const mediaDurations = media.slice(-30).map((entry) => entry.duration);
-    const mediaTtfb = media.slice(-30).map((entry) => entry.responseStart > entry.requestStart ? entry.responseStart - entry.requestStart : null).filter(Number.isFinite);
+    const mediaTtfb = media.slice(-30)
+      .map((entry) => entry.responseStart > entry.requestStart ? entry.responseStart - entry.requestStart : null)
+      .filter(Number.isFinite);
     const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
-    return {
+
+    resourceMetricsCache = {
       browserRtt: Number.isFinite(connection?.rtt) && connection.rtt > 0 ? connection.rtt : null,
       effectiveType: connection?.effectiveType || null,
       downlink: Number.isFinite(connection?.downlink) && connection.downlink > 0 ? connection.downlink : null,
@@ -595,6 +610,8 @@
       mediaMedianDuration: median(mediaDurations),
       mediaMedianTtfb: median(mediaTtfb)
     };
+    resourceMetricsCacheAt = now;
+    return { ...resourceMetricsCache };
   }
 
   function getPlayerDiagnostic() {
@@ -1125,7 +1142,7 @@
       return true;
     }
     if (message?.type === "TT_RUN_NETWORK_TEST") {
-      Promise.all([testTwitchLatency(), Promise.resolve(resourceMetrics()), getChatStatus()])
+      Promise.all([testTwitchLatency(), Promise.resolve(resourceMetrics(true)), getChatStatus()])
         .then(([twitch, media, chat]) => sendResponse({ ok: true, twitch, media, chat }))
         .catch(() => sendResponse({ ok: false, message: "Не удалось собрать сетевую диагностику." }));
       return true;
