@@ -10,6 +10,8 @@ function createEmoteHarness() {
   let now = 1_800_000_000_000;
   const calls = new Map();
   const storage = {};
+  const timers = new Map();
+  let nextTimerId = 1;
   let bttvFailuresRemaining = 1;
 
   class FakeDate extends Date {
@@ -84,7 +86,14 @@ function createEmoteHarness() {
   };
 
   const document = { dispatchEvent() {} };
-  const window = {};
+  const window = {
+    setTimeout(callback, delay = 0) {
+      const id = nextTimerId++;
+      timers.set(id, { callback, at: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); }
+  };
   const source = fs.readFileSync(path.join(__dirname, "..", "emotes.js"), "utf8");
   vm.runInNewContext(source, {
     chrome,
@@ -114,7 +123,20 @@ function createEmoteHarness() {
     api: window.TwitchTunerEmotes,
     storage,
     calls,
-    advance(ms) { now += ms; },
+    async advance(ms) {
+      now += ms;
+      while (true) {
+        const due = [...timers.entries()]
+          .filter(([, timer]) => timer.at <= now)
+          .sort((a, b) => a[1].at - b[1].at);
+        if (!due.length) break;
+        for (const [id, timer] of due) {
+          if (!timers.has(id)) continue;
+          timers.delete(id);
+          await timer.callback();
+        }
+      }
+    },
     waitFor
   };
 }
@@ -138,8 +160,7 @@ test("partial global emote cache retries failed providers after five minutes", a
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(Object.fromEntries(harness.calls), firstCounts);
 
-  harness.advance(5 * 60 * 1000 + 1);
-  harness.api.initialize(true);
+  await harness.advance(5 * 60 * 1000 + 101);
   await harness.waitFor(
     () => harness.storage.tt_emote_engine_cache_v1?.global?.complete === true,
     "complete global cache was not written after retry"
