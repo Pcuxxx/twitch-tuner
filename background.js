@@ -96,7 +96,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 
 const TRACKER_CACHE_MS = 30 * 60 * 1000;
-const STREAM_LOOKUP_CACHE_MS = 4 * 60 * 60 * 1000;
+const STREAM_LOOKUP_CACHE_MS = 6 * 60 * 60 * 1000;
 const METRICS_CACHE_PREFIX = "tt:viewer-metrics:";
 
 async function requestJson(url, headers = {}) {
@@ -199,8 +199,8 @@ async function fetchTwitchTrackerMetric(channel) {
 function parseStreamsChartsTime(value) {
   if (typeof value !== "string") return NaN;
   const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const date = new Date(normalized + "Z");
-  return date.getTime();
+  const withZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized) ? normalized : normalized + "Z";
+  return new Date(withZone).getTime();
 }
 
 async function getStreamsChartsStreamId(channel, headers) {
@@ -241,11 +241,14 @@ async function fetchStreamsChartsMetric(channel, settings) {
     return { available: false, status: "needs-key", message: "Нужны Client-ID и Token Streams Charts." };
   }
 
-  const refreshMinutes = [30, 60, 120].includes(Number(settings.streamsChartsRefreshMinutes))
-    ? Number(settings.streamsChartsRefreshMinutes) : 60;
+  const refreshMinutes = [360, 720, 1440].includes(Number(settings.streamsChartsRefreshMinutes))
+    ? Number(settings.streamsChartsRefreshMinutes) : 360;
   const cacheKey = METRICS_CACHE_PREFIX + "streamscharts:" + channel;
   const cached = await getStoredMetric(cacheKey, refreshMinutes * 60 * 1000);
-  if (cached) return { ...cached, cached: true };
+  if (cached) {
+    const sampleAgeMs = Number.isFinite(cached.sampleAt) ? Date.now() - cached.sampleAt : Infinity;
+    return { ...cached, cached: true, stale: sampleAgeMs > 15 * 60 * 1000 };
+  }
 
   const headers = { "Client-ID": clientId, Token: token };
   try {
@@ -286,6 +289,7 @@ async function fetchStreamsChartsMetric(channel, settings) {
       value,
       metric: "5-minute sample",
       sampleAt: sampleTime,
+      stale: Date.now() - sampleTime > 15 * 60 * 1000,
       updatedAt: Date.now(),
       streamId,
       sourceUrl: "https://streamscharts.com/channels/" + encodeURIComponent(channel)
