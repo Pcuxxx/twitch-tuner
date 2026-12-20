@@ -180,17 +180,36 @@ test("emote API proxy rejects unknown hosts before fetch", async () => {
   assert.equal(result?.ok, false);
 });
 
-test("concurrent external metric checks share one tracker request and reject redirects", async () => {
-  let fetchCount = 0;
-  let lastInit = null;
-  const harness = createHarness(async (_url, init) => {
-    fetchCount += 1;
-    lastInit = init;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    return new Response(JSON.stringify({ data: { average_viewers: 123 } }), {
-      status: 200,
-      headers: { "content-type": "application/json" }
-    });
+test("concurrent external metric checks deduplicate calls and protect API credentials from redirects", async () => {
+  const requestCounts = new Map();
+  const requestOptions = new Map();
+  const harness = createHarness(async (url, init) => {
+    const key = new URL(url).pathname;
+    requestCounts.set(key, (requestCounts.get(key) || 0) + 1);
+    requestOptions.set(key, init);
+
+    if (key.includes("twitchtracker")) {
+      return new Response(JSON.stringify({ data: { average_viewers: 123 } }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    if (key.includes("/streams-extra/")) {
+      return new Response(JSON.stringify({ data: [{ time: new Date().toISOString(), viewers: 456 }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    if (key.includes("/api/v2/channels/")) {
+      return new Response(JSON.stringify({ data: { streams_list: [{ id: "123456", date: new Date().toISOString() }] } }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error("Unexpected request URL: " + url);
+  }, {
+    streamsChartsClientId: "test-client",
+    streamschartsToken: "test-token"
   });
 
   const message = { type: "TT_FETCH_EXTERNAL_METRICS", channel: "example_channel" };
@@ -199,13 +218,20 @@ test("concurrent external metric checks share one tracker request and reject red
     harness.send(message)
   ]);
 
-  assert.equal(fetchCount, 1);
-  assert.equal(lastInit.redirect, "error");
   assert.equal(first?.ok, true);
   assert.equal(second?.ok, true);
   assert.equal(first.tracker.value, 123);
-  assert.equal(second.tracker.value, 123);
-  assert.equal(first.streamsCharts.status, "needs-key");
+  assert.equal(first.streamsCharts.value, 456);
+  for (const [pathname, count] of requestCounts) assert.equal(count, 1, pathname);
+
+  const trackerOptions = [...requestOptions.entries()].find(([pathname]) => pathname.includes("twitchtracker"))?.[1];
+  const authenticatedOptions = [...requestOptions.entries()].filter(([pathname]) =>
+    pathname.includes("/api/v2/channels/") || pathname.includes("/streams-extra/")
+  ).map(([, options]) => options);
+  assert.equal(trackerOptions?.redirect, "follow");
+  assert.equal(authenticatedOptions.length, 2);
+  assert.ok(authenticatedOptions.every((options) => options.redirect === "error"));
+  assert.ok(authenticatedOptions.every((options) => options.headers.Token === "test-token"));
 });
 
 test("changing external API settings invalidates in-flight request identity", async () => {
