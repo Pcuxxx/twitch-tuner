@@ -1,4 +1,4 @@
-/* Twitch Tuner v1.3.1. All rules are opt-in and avoid the video surface. */
+/* Twitch Tuner v1.3.3. All rules are opt-in, they react to classes on <html> set by content.js. */
 
 html.tt-reduce-animations *,
 html.tt-reduce-animations *::before,
@@ -9,7 +9,34 @@ html.tt-reduce-animations *::after {
   scroll-behavior: auto !important;
 }
 
-/* When chat is disabled, retain the Twitch panel geometry and replace its contents with our own card. */
+/* ---------- чистая раскладка ---------- */
+
+html.tt-hide-sidebar [data-a-target="side-nav-bar"],
+html.tt-hide-sidebar .side-nav {
+  display: none !important;
+}
+
+html.tt-hide-recommendations [data-a-target="side-nav-card"],
+html.tt-hide-recommendations .side-nav-card,
+html.tt-hide-recommendations [data-test-selector="recommended-channels"] {
+  display: none !important;
+}
+
+html.tt-hide-categories [data-a-target="side-nav-category"],
+html.tt-hide-categories .side-nav-category {
+  display: none !important;
+}
+
+html.tt-hide-chat .chat-shell,
+html.tt-hide-chat [data-test-selector="chat-room-component-layout"],
+html.tt-hide-chat [aria-label="Twitch Chat"] {
+  display: none !important;
+}
+
+/* ---------- карточка отключённого чата ---------- */
+/* Когда чат выключен с закрытием WebSocket, панель сохраняет геометрию,
+   а содержимое заменяется своим блоком с кнопкой возврата. */
+
 .tt-chat-paused-host {
   position: relative !important;
   isolation: isolate !important;
@@ -55,8 +82,8 @@ html.tt-reduce-animations *::after {
   margin: 0 !important;
   color: #f2eafb !important;
   font-size: 15px !important;
-  font-weight: 720 !important;
-  letter-spacing: -.02em !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
 }
 #tt-chat-paused-placeholder .tt-chat-paused-copy {
   display: block !important;
@@ -75,4 +102,61 @@ html.tt-reduce-animations *::after {
 #tt-chat-paused-placeholder .tt-chat-paused-enable {
   min-height: 34px !important;
   padding: 7px 15px !important;
-  b
+  border: 1px solid #bd91ff !important;
+  border-radius: 8px !important;
+  background: #6b42a6 !important;
+  color: #fff !important;
+  font: 600 12px/1 "Segoe UI", Inter, system-ui, sans-serif !important;
+  cursor: pointer !important;
+  transition: background 0.15s, border-color 0.15s !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-enable:hover {
+  background: #8050c4 !important;
+}
+
+/* ---------- чат: вид ---------- */
+
+html.tt-chat-compact [data-a-target="chat-line-message"] {
+  padding-top: 1px !important;
+  padding-bottom: 1px !important;
+  line-height: 1.35 !important;
+}
+
+html.tt-chat-hide-badges img.chat-badge,
+html.tt-chat-hide-badges .chat-badge,
+html.tt-chat-hide-badges [data-a-target="chat-badge"] {
+  display: none !important;
+}
+
+html.tt-chat-hide-avatars img.chat-line__message--avatar,
+html.tt-chat-hide-avatars .chat-line__message--avatar,
+html.tt-chat-hide-avatars [data-a-target="chat-message-avatar"] {
+  display: none !important;
+}
+
+html:not(.tt-chat-hide-avatars) [data-a-target="chat-line-message"] {
+  font-size: var(--tt-chat-font-size, 13px);
+}
+
+/* ---------- чат: фильтры и подсветка ---------- */
+
+[data-a-target="chat-line-message"].tt-hl-user {
+  background: rgba(189, 145, 255, 0.1) !important;
+  box-shadow: inset 2px 0 0 #bd91ff !important;
+}
+
+[data-a-target="chat-line-message"].tt-hl-user .chat-author__display-name,
+[data-a-target="chat-line-message"].tt-hl-user [data-a-target="chat-message-username"] {
+  color: #d5b9fa !important;
+  font-weight: 700 !important;
+}
+
+[data-a-target="chat-line-message"].tt-hl-word .text-fragment {
+  background: rgba(139, 216, 181, 0.18) !important;
+  border-radius: 3px !important;
+  color: #d9fff0 !important;
+}
+
+[data-a-target="chat-line-message"].tt-repeated {
+  opacity: 0.35 !important;
+}

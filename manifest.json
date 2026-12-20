@@ -2,18 +2,20 @@
   "manifest_version": 3,
   "name": "Twitch Tuner — Performance & Chat Tools",
   "short_name": "Twitch Tuner",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Локальные инструменты для Twitch: диагностика плеера, мягкое восстановление зависшей трансляции, автоснижение качества, фильтры чата и чистый интерфейс.",
   "minimum_chrome_version": "120",
-  "permissions": ["storage", "declarativeNetRequest", "activeTab"],
-  "host_permissions": ["https://www.twitch.tv/*", "https://m.twitch.tv/*"],
+  "permissions": ["storage", "declarativeNetRequest", "activeTab", "alarms"],
+  "host_permissions": [
+    "https://www.twitch.tv/*",
+    "https://m.twitch.tv/*",
+    "https://raw.githubusercontent.com/*"
+  ],
   "background": { "service_worker": "background.js" },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Twitch Tuner",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_title": "Twitch Tuner"
   },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "content_scripts": [
     {
       "matches": ["https://www.twitch.tv/*", "https://m.twitch.tv/*"],
@@ -21,8 +23,5 @@
       "css": ["styles.css"],
       "run_at": "document_start"
     }
-  ],
-  "web_accessible_resources": [
-    { "resources": ["icons/icon48.png"], "matches": ["https://www.twitch.tv/*", "https://m.twitch.tv/*"] }
   ]
 }
