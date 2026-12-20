@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Twitch Tuner — Performance, Discovery & Multiview",
   "short_name": "Twitch Tuner",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Настройка Twitch, поиск трансляций, Multiview и локальная аналитика.",
   "minimum_chrome_version": "120",
   "permissions": [
