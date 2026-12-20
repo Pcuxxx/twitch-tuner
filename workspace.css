@@ -78,7 +78,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .input-row input { flex: 1; }
 .check-line { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--text); font-size: 12px; }
 .check-line input { width: auto; accent-color: var(--accent-deep); }
-.channel-card { display: grid; grid-template-columns: minmax(130px, .7fr) minmax(220px, 1.3fr) auto; gap: 12px; align-items: center; }
+.channel-card { display: grid; grid-template-columns: minmax(125px, .65fr) minmax(190px, 1.1fr) minmax(125px, .7fr) auto; gap: 12px; align-items: center; }
 .channel-card .field-label { margin-bottom: 4px; }
 .channel-card textarea { min-height: 58px; padding: 7px 9px; font-size: 12px; }
 .channel-actions { display: flex; align-items: center; gap: 8px; }
@@ -116,3 +116,11 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
   .header-actions { align-items: flex-start; flex-direction: column; }
   .page-heading h2 { font-size: 20px; }
 }
+.channel-link { color: #e8defc; text-decoration: none; }
+.channel-link:hover { text-decoration: underline; }
+.channel-extra { display: grid; gap: 7px; }
+.channel-extra input { padding: 7px 8px; font-size: 11px; }
+.channel-extra .field-label { margin-bottom: 0; }
+.profile-socials { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.profile-socials a { padding: 5px 8px; color: #d7c6f4; background: #282332; border: 1px solid #494055; border-radius: 4px; font-size: 11px; text-decoration: none; }
+.profile-socials a:hover { background: #332b42; }
