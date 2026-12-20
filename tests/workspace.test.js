@@ -190,7 +190,6 @@ test("workspace receives external observations without replacing unsaved Multivi
   editor.value = "alice\nbob";
 
   const next = [...harness.storage.tt_observations_v1, channelSample("bob", Date.now() + 1)];
-  harness.storage.tt_observations_v1 = structuredClone(next);
   // Trigger the same local storage change event that a second Twitch tab produces.
   await harness.writeStorage("tt_observations_v1", next);
 
