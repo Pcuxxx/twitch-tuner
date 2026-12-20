@@ -27,7 +27,7 @@
     hideRepeatedMessages: false
   };
 
-  const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "720p60", "480p"]);
+  const QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
   const MESSAGE_SELECTOR = '[data-a-target="chat-line-message"], [data-test-selector="chat-line-message"]';
   const CHAT_CONTAINER_SELECTORS = [
     '[data-a-target="chat-scroller"]',
@@ -90,18 +90,58 @@
   let chatPlaceholderDiscoveryObserver = null;
   let chatPlaceholderDiscoveryTimer = 0;
   const recentChatMessages = new Map();
-  let chatFilters = { mutedUsers: [], highlightedUsers: [], mutedWords: [], highlightedWords: [] };
+  const chatQueue = new Set();
+  const CHAT_QUEUE_LIMIT = 240;
+  const CHAT_BATCH_SIZE = 60;
+  let chatFrame = 0;
+  let previewListenersAttached = false;
+  let mediaListenersAttached = false;
+  let bridgeRequestSequence = 0;
+  const bridgePending = new Map();
+  const PLAYER_BRIDGE_CHANNEL = "twitch-tuner:player-bridge:v1";
+  let chatFilters = { mutedUsers: new Set(), highlightedUsers: new Set(), mutedWords: [], highlightedWords: [] };
 
   function refreshChatFilterCache() {
     chatFilters = {
-      mutedUsers: parseList(settings.mutedUsers, 100, 25).map((name) => name.replace(/^@/, "")),
-      highlightedUsers: parseList(settings.highlightedUsers, 100, 25).map((name) => name.replace(/^@/, "")),
+      mutedUsers: new Set(parseList(settings.mutedUsers, 100, 25).map((name) => name.replace(/^@/, ""))),
+      highlightedUsers: new Set(parseList(settings.highlightedUsers, 100, 25).map((name) => name.replace(/^@/, ""))),
       mutedWords: parseList(settings.mutedWords, 100, 70),
       highlightedWords: parseList(settings.highlightedWords, 100, 70)
     };
   }
 
   const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+  function requestPlayerBridge(action, payload = {}, timeoutMs = 1800) {
+    const requestId = `tt-${Date.now().toString(36)}-${(++bridgeRequestSequence).toString(36)}`;
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        bridgePending.delete(requestId);
+        resolve({ ok: false, message: "Контроллер плеера Twitch не ответил. Возможно, Twitch обновил свою внутреннюю реализацию." });
+      }, timeoutMs);
+      bridgePending.set(requestId, (result) => {
+        window.clearTimeout(timer);
+        resolve(result);
+      });
+      window.postMessage({
+        channel: PLAYER_BRIDGE_CHANNEL,
+        kind: "request",
+        requestId,
+        action,
+        ...payload
+      }, window.location.origin);
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const message = event.data;
+    if (!message || message.channel !== PLAYER_BRIDGE_CHANNEL || message.kind !== "response") return;
+    const resolve = bridgePending.get(message.requestId);
+    if (!resolve) return;
+    bridgePending.delete(message.requestId);
+    resolve(message.result || { ok: false, message: "Пустой ответ от контроллера плеера." });
+  });
 
   function setClass(name, enabled) {
     if (!root) root = document.documentElement;
@@ -189,17 +229,30 @@
     document.querySelectorAll("video").forEach(stopPreviewVideo);
   }
 
-  document.addEventListener("play", (event) => {
+  function handlePreviewPlay(event) {
     if (event.target instanceof HTMLVideoElement) stopPreviewVideo(event.target);
-  }, true);
+  }
 
-  document.addEventListener("pointerover", (event) => {
+  function handlePreviewPointerOver(event) {
     if (!settings.enabled || !settings.disablePreviews || !(event.target instanceof Element)) return;
     const card = event.target.closest("[data-a-target='preview-card'],[data-a-target='side-nav-card'],.side-nav-card,article");
     if (!card || card.closest(".video-player,.persistent-player")) return;
     if (event.relatedTarget instanceof Node && card.contains(event.relatedTarget)) return;
     card.querySelectorAll("video").forEach(stopPreviewVideo);
-  }, { capture: true, passive: true });
+  }
+
+  function syncPreviewListeners() {
+    const shouldAttach = Boolean(settings.enabled && settings.disablePreviews);
+    if (shouldAttach && !previewListenersAttached) {
+      document.addEventListener("play", handlePreviewPlay, true);
+      document.addEventListener("pointerover", handlePreviewPointerOver, { capture: true, passive: true });
+      previewListenersAttached = true;
+    } else if (!shouldAttach && previewListenersAttached) {
+      document.removeEventListener("play", handlePreviewPlay, true);
+      document.removeEventListener("pointerover", handlePreviewPointerOver, true);
+      previewListenersAttached = false;
+    }
+  }
 
   function getMainPlayerVideo() {
     const primarySelectors = ".video-player__video,[data-a-target='player-video'],.persistent-player video";
@@ -501,7 +554,9 @@
       lastProgressAt = now;
     }
 
-    const frame = readFrameStats(video);
+    const frame = Number.isFinite(playerStats?.totalFrames)
+      ? { total: playerStats.totalFrames, dropped: playerStats.droppedFrames }
+      : null;
     const framesAvailable = Boolean(frame && video.videoWidth > 0 && video.videoHeight > 0);
     if (framesAvailable) {
       if (!Number.isFinite(lastFrameCount)) {
@@ -574,9 +629,17 @@
     }
   }
 
-  ["play", "playing", "pause", "ended", "timeupdate", "waiting", "stalled", "error", "seeked", "loadedmetadata"].forEach((name) => {
-    document.addEventListener(name, handlePlayerMediaEvent, true);
-  });
+  function syncMediaListeners() {
+    const shouldAttach = Boolean(settings.enabled && (settings.freezeProtection || settings.autoQualityGuard));
+    const names = ["play", "playing", "pause", "ended", "timeupdate", "waiting", "stalled", "error", "seeked", "loadedmetadata"];
+    if (shouldAttach && !mediaListenersAttached) {
+      for (const name of names) document.addEventListener(name, handlePlayerMediaEvent, true);
+      mediaListenersAttached = true;
+    } else if (!shouldAttach && mediaListenersAttached) {
+      for (const name of names) document.removeEventListener(name, handlePlayerMediaEvent, true);
+      mediaListenersAttached = false;
+    }
+  }
 
   function resourceMetrics(force = false) {
     const now = Date.now();
@@ -635,18 +698,16 @@
       lastProgressAt = now;
     }
 
-    const frame = readFrameStats(video);
+    const stats = samplePerformance(video, now) || {};
+    const frame = Number.isFinite(stats.totalFrames)
+      ? { total: stats.totalFrames, dropped: stats.droppedFrames }
+      : null;
     if (frame) {
-      if (!Number.isFinite(lastFrameCount) || frame.total < lastFrameCount) {
-        lastFrameCount = frame.total;
-        lastFrameProgressAt = now;
-      } else if (frame.total > lastFrameCount) {
+      if (!Number.isFinite(lastFrameCount) || frame.total < lastFrameCount || frame.total > lastFrameCount) {
         lastFrameCount = frame.total;
         lastFrameProgressAt = now;
       }
     }
-
-    const stats = samplePerformance(video, now) || {};
     const stalledFor = lastProgressAt ? Math.max(0, Math.round((now - lastProgressAt) / 1000)) : 0;
     const framesWithoutProgress = lastFrameProgressAt ? Math.max(0, Math.round((now - lastFrameProgressAt) / 1000)) : 0;
     let state = "playing";
@@ -834,9 +895,9 @@
   }
 
   function chatNeedsProcessing() {
-    if (!settings.enabled || settings.hideChat) return false;
+    if (!settings.enabled || settings.hideChat || document.visibilityState !== "visible") return false;
     return Boolean(
-      chatFilters.mutedUsers.length || chatFilters.highlightedUsers.length || chatFilters.mutedWords.length ||
+      chatFilters.mutedUsers.size || chatFilters.highlightedUsers.size || chatFilters.mutedWords.length ||
       chatFilters.highlightedWords.length || settings.hideRepeatedMessages
     );
   }
@@ -869,7 +930,7 @@
     message.classList.remove("tt-chat-filtered", "tt-chat-highlighted");
 
     const { mutedUsers, highlightedUsers, mutedWords, highlightedWords } = chatFilters;
-    if (user && mutedUsers.includes(user)) {
+    if (user && mutedUsers.has(user)) {
       message.classList.add("tt-chat-filtered");
       return;
     }
@@ -877,7 +938,7 @@
       message.classList.add("tt-chat-filtered");
       return;
     }
-    if (highlightedUsers.includes(user) || highlightedWords.some((word) => text.includes(word))) {
+    if (highlightedUsers.has(user) || highlightedWords.some((word) => text.includes(word))) {
       message.classList.add("tt-chat-highlighted");
     }
     if (settings.hideRepeatedMessages && user && text) {
@@ -895,13 +956,53 @@
     }
   }
 
-  function processChatSubtree(node) {
+  function scheduleChatBatch() {
+    if (chatFrame || document.visibilityState !== "visible" || !chatQueue.size) return;
+    chatFrame = window.requestAnimationFrame(processChatBatch);
+  }
+
+  function processChatBatch() {
+    chatFrame = 0;
+    if (document.visibilityState !== "visible") return;
+    let processed = 0;
+    for (const message of chatQueue) {
+      chatQueue.delete(message);
+      if (message.isConnected) processChatMessage(message);
+      processed += 1;
+      if (processed >= CHAT_BATCH_SIZE) break;
+    }
+    if (chatQueue.size) scheduleChatBatch();
+  }
+
+  function enqueueChatMessage(message) {
+    if (!(message instanceof HTMLElement) || !message.matches(MESSAGE_SELECTOR)) return;
+    chatQueue.delete(message);
+    chatQueue.add(message);
+    while (chatQueue.size > CHAT_QUEUE_LIMIT) {
+      chatQueue.delete(chatQueue.values().next().value);
+    }
+    scheduleChatBatch();
+  }
+
+  function queueChatSubtree(node) {
     if (!(node instanceof Element)) return;
-    if (node.matches(MESSAGE_SELECTOR)) processChatMessage(node);
-    for (const message of node.querySelectorAll(MESSAGE_SELECTOR)) processChatMessage(message);
+    if (node.matches(MESSAGE_SELECTOR)) {
+      enqueueChatMessage(node);
+      return;
+    }
+    const messages = node.querySelectorAll(MESSAGE_SELECTOR);
+    const start = Math.max(0, messages.length - 80);
+    for (let index = start; index < messages.length; index += 1) enqueueChatMessage(messages[index]);
+  }
+
+  function clearChatQueue() {
+    if (chatFrame) window.cancelAnimationFrame(chatFrame);
+    chatFrame = 0;
+    chatQueue.clear();
   }
 
   function detachChatTools() {
+    clearChatQueue();
     chatObserver?.disconnect();
     chatObserver = null;
     chatHostObserver?.disconnect();
@@ -914,7 +1015,7 @@
   }
 
   function attachChatTools() {
-    if (!chatNeedsProcessing()) { detachChatTools(); return; }
+    if (document.visibilityState !== "visible" || !chatNeedsProcessing()) { detachChatTools(); return; }
     const target = findChatContainer();
     if (target) {
       if (target === observedChatRoot && chatObserver) return;
@@ -924,10 +1025,10 @@
         for (const record of records) {
           if (record.type === "characterData") {
             const message = record.target.parentElement?.closest(MESSAGE_SELECTOR);
-            if (message) processChatMessage(message);
+            if (message) enqueueChatMessage(message);
             continue;
           }
-          for (const node of record.addedNodes) processChatSubtree(node);
+          for (const node of record.addedNodes) queueChatSubtree(node);
         }
       });
       chatObserver.observe(target, { childList: true, subtree: true, characterData: true });
@@ -951,7 +1052,7 @@
 
       // Process only the newest visible messages; old chat history is not rescanned.
       const existing = target.querySelectorAll(MESSAGE_SELECTOR);
-      for (let i = Math.max(0, existing.length - 40); i < existing.length; i += 1) processChatMessage(existing[i]);
+      for (let i = Math.max(0, existing.length - 40); i < existing.length; i += 1) enqueueChatMessage(existing[i]);
       return;
     }
 
@@ -970,8 +1071,12 @@
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState !== "visible") stopWatchdog();
+    if (document.visibilityState !== "visible") {
+      stopWatchdog();
+      detachChatTools();
+    }
     if (document.visibilityState === "visible") {
+      attachChatTools();
       if (shouldResumeVideo && pausedVideo?.isConnected && pausedVideo.paused) {
         const video = pausedVideo;
         pausedVideo = null;
@@ -1006,69 +1111,13 @@
     }
   }, { capture: true, passive: true });
 
-  function visibleElement(selectors) {
-    for (const selector of selectors) {
-      for (const element of document.querySelectorAll(selector)) {
-        if (element.getClientRects().length) return element;
-      }
-    }
-    return null;
-  }
-
-  function textOf(element) {
-    return (element?.innerText || element?.textContent || "").replace(/\s+/g, " ").trim();
-  }
-
-  function chooseQualityOption(mode) {
-    const options = [...document.querySelectorAll(
-      '[data-a-target="player-settings-menu-item-quality-option"],[data-a-target*="quality-option"],[role="menuitem"]'
-    )].filter((element) => textOf(element) && element.getClientRects().length);
-    if (mode === "auto") return options.find((element) => /^\s*auto\b/i.test(textOf(element)) || /^\s*авто(?:\s|$|\()/i.test(textOf(element)) || element.getAttribute("data-a-value") === "auto") || null;
-    if (mode === "source") return options.find((element) => /\bsource\b|источник/i.test(textOf(element)) || element.getAttribute("data-a-value") === "chunked") || null;
-    const targetHeight = Number.parseInt(mode, 10);
-    const parsed = options.map((element) => {
-      const text = `${textOf(element)} ${element.getAttribute("data-a-value") || ""}`;
-      const match = text.match(/(2160|1440|1080|720|480|360|160)p/i);
-      return { element, height: match ? Number(match[1]) : 0, text };
-    }).filter((entry) => entry.height);
-    const exact60 = parsed.find((entry) => entry.height === targetHeight && /(?:^|\D)60(?:\s*fps|\s*фпс|p)?/i.test(entry.text));
-    if (exact60) return exact60.element;
-    const exact = parsed.find((entry) => entry.height === targetHeight);
-    if (exact) return exact.element;
-    return parsed.filter((entry) => entry.height < targetHeight).sort((a, b) => b.height - a.height)[0]?.element || null;
-  }
-
   async function applyQuality(mode) {
     if (!QUALITY_MODES.has(mode)) return { ok: false, message: "Выбери доступное качество." };
-    const path = location.pathname;
-    const isChannel = /^\/[^/]+\/?$/.test(path) && !/^\/(directory|downloads|settings|subscriptions|inventory|wallet|turbo|search)(\/|$)/i.test(path);
-    const isVod = /\/(videos|video)\/\d+/.test(path);
-    if (!isChannel && !isVod) return { ok: false, message: "Открой страницу трансляции или VOD." };
-    const gear = visibleElement([
-      '[data-a-target="player-settings-button"]',
-      'button[aria-label*="Settings"]',
-      'button[aria-label*="Настройки"]'
-    ]);
-    if (!gear) return { ok: false, message: "Не найдена кнопка настроек плеера." };
-    gear.click();
-    await sleep(180);
-    const quality = visibleElement([
-      '[data-a-target="player-settings-menu-item-quality"]',
-      '[data-a-target*="settings-menu-item-quality"]'
-    ]) || [...document.querySelectorAll('button,[role="menuitem"]')]
-      .find((element) => element.getClientRects().length && /^(quality|качество)$/i.test(textOf(element)));
-    if (!quality) { gear.click(); return { ok: false, message: "Пункт качества не найден. Twitch мог изменить меню." }; }
-    quality.click();
-    await sleep(180);
-    const option = chooseQualityOption(mode);
-    if (!option) { gear.click(); return { ok: false, message: `Подходящий вариант ${mode} не найден.` }; }
-    const name = textOf(option) || mode;
-    const selected = option.getAttribute("aria-checked") === "true" ||
-      option.getAttribute("aria-pressed") === "true" ||
-      option.getAttribute("data-a-value") === "selected" ||
-      option.classList.contains("tw-radio-button--selected");
-    if (!selected) option.click(); else gear.click();
-    return { ok: true, message: selected ? `Уже выбрано: ${name}.` : `Выбрано: ${name}.` };
+    return requestPlayerBridge("set-quality", { mode });
+  }
+
+  function getAvailableQualities() {
+    return requestPlayerBridge("get-qualities");
   }
 
   async function getChatStatus() {
@@ -1100,7 +1149,11 @@
     if (filterSettingsChanged) refreshChatFilterCache();
     applyPageClasses();
     if ("hiddenChannels" in changed || "enabled" in changed) updateChannelFilterStyle();
-    if ("disablePreviews" in changed || "enabled" in changed) stopExistingPreviews();
+    if ("disablePreviews" in changed || "enabled" in changed) {
+      syncPreviewListeners();
+      if (settings.enabled && settings.disablePreviews) stopExistingPreviews();
+    }
+    if (["freezeProtection", "autoQualityGuard", "enabled"].some((key) => key in changed)) syncMediaListeners();
     if (["mutedUsers", "highlightedUsers", "mutedWords", "highlightedWords", "hideRepeatedMessages", "hideChat", "enabled"].some((key) => key in changed)) {
       if (filterSettingsChanged) detachChatTools();
       attachChatTools();
@@ -1136,6 +1189,10 @@
       attemptSoftRecovery(getPlayerVideo(), true).then(sendResponse).catch(() => sendResponse({ ok: false, message: "Не удалось восстановить плеер." }));
       return true;
     }
+    if (message?.type === "TT_GET_QUALITIES") {
+      getAvailableQualities().then(sendResponse).catch(() => sendResponse({ ok: false, message: "Не удалось получить список качества." }));
+      return true;
+    }
     if (message?.type === "TT_APPLY_QUALITY") {
       if (!settings.enabled) { sendResponse({ ok: false, message: "Сначала включи Twitch Tuner." }); return false; }
       applyQuality(String(message.mode || settings.quality)).then(sendResponse).catch(() => sendResponse({ ok: false, message: "Не удалось изменить качество." }));
@@ -1166,6 +1223,8 @@
     catch (error) { console.warn("Twitch Tuner: не удалось загрузить настройки.", error); }
     refreshChatFilterCache();
     applyPageClasses();
+    syncPreviewListeners();
+    syncMediaListeners();
     syncDisabledChatPlaceholder();
     updateChannelFilterStyle();
     stopExistingPreviews();
