@@ -599,8 +599,36 @@
 
   function getPlayerDiagnostic() {
     const video = getPlayerVideo();
-    if (!video) return { ok: false, state: "not-found", message: "Видеоплеер не найден. Открой активную трансляцию." };
+    if (!video) {
+      lastFrameSample = null;
+      return { ok: false, state: "not-found", message: "Видеоплеер не найден. Открой активную трансляцию." };
+    }
+
     const now = Date.now();
+    if (video !== trackedVideo) resetRecovery(video);
+
+    // Keep progress timestamps fresh when the popup asks for telemetry, even if the
+    // freeze watchdog itself is disabled. This is a read-only sample: no media commands.
+    const currentTime = video.currentTime;
+    if (Number.isFinite(currentTime) && Number.isFinite(lastPlaybackTime) && currentTime > lastPlaybackTime + 0.08) {
+      lastPlaybackTime = currentTime;
+      lastProgressAt = now;
+    } else if (!Number.isFinite(lastPlaybackTime)) {
+      lastPlaybackTime = currentTime;
+      lastProgressAt = now;
+    }
+
+    const frame = readFrameStats(video);
+    if (frame) {
+      if (!Number.isFinite(lastFrameCount) || frame.total < lastFrameCount) {
+        lastFrameCount = frame.total;
+        lastFrameProgressAt = now;
+      } else if (frame.total > lastFrameCount) {
+        lastFrameCount = frame.total;
+        lastFrameProgressAt = now;
+      }
+    }
+
     const stats = samplePerformance(video, now) || {};
     const stalledFor = lastProgressAt ? Math.max(0, Math.round((now - lastProgressAt) / 1000)) : 0;
     const framesWithoutProgress = lastFrameProgressAt ? Math.max(0, Math.round((now - lastFrameProgressAt) / 1000)) : 0;
@@ -612,6 +640,7 @@
     else if (stats.dropRate !== null && stats.dropRate >= 5) state = "dropped-frames";
     else if (framesWithoutProgress >= 18 && stats.totalFrames > 0) state = "no-new-frames";
     if (recoveryAlerted) state = "frozen";
+
     let recommendation = "Показатели пока не указывают на явную проблему.";
     if (Number.isFinite(stats.dropRate) && stats.dropRate >= 5 && stats.bufferAhead >= 3) {
       recommendation = "Буфер есть, но кадры теряются: возможна нагрузка на декодирование или отрисовку. Попробуй снизить качество на один шаг и закрыть тяжёлые вкладки.";
@@ -620,6 +649,7 @@
     } else if (Number.isFinite(stats.dropRate) && stats.dropRate >= 2) {
       recommendation = "Есть умеренные пропуски. Понаблюдай за следующим замером; при росте потерь снизь качество.";
     }
+
     return {
       ok: true,
       state,
@@ -628,6 +658,7 @@
       ...stats,
       framesWithoutProgress,
       stalledFor,
+      sampledAt: now,
       network: resourceMetrics()
     };
   }
