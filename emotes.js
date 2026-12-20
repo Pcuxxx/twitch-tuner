@@ -52,6 +52,7 @@
     return { key:"7tv:"+id, id, name, provider:"7tv", url:sevenUrl(item,id), animated:Boolean(item?.animated || (Number(item?.flags)&1)), scope };
   }
   function fromBttv(raw, scope) {
+    if (raw?.modifier) return null;
     const id = String(raw?.id || ""), name = validName(raw?.code || raw?.name);
     if (!id || !name) return null;
     return { key:"bttv:"+id, id, name, provider:"bttv", url:"https://cdn.betterttv.net/emote/"+encodeURIComponent(id)+"/2x.webp", animated:Boolean(raw?.animated), scope };
