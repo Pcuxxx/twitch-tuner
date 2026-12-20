@@ -143,10 +143,9 @@ test("directory fallback keeps DOM text reads linear across catalogue sizes", ()
 });
 
 
-test("directory fallback baseline scans all candidates after its 180-card limit", () => {
+test("directory fallback stops scanning after 180 eligible candidates", () => {
   const harness = createDirectoryHarness(500);
   assert.equal(harness.samples.length, 60);
-  // Before the early-exit change the filter visited all 500 eligible links,
-  // even though only 180 candidates could enter the later sample loop.
-  assert.equal(harness.textReads, 500 * 6);
+  // Only the first 180 candidates are needed. Later links are never traversed.
+  assert.equal(harness.textReads, 180 * 6);
 });
