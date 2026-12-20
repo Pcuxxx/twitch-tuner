@@ -10,8 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
-# Only files loaded by the extension are shipped. Repository docs, CI files,
-# store drafts and development scripts never enter the install archive.
+# Runtime files and required third-party notices are shipped. Other docs,
+# CI files, store drafts and development scripts stay out of the install archive.
 RUNTIME_FILES = {
     "manifest.json",
     "background.js",
@@ -28,6 +28,7 @@ RUNTIME_FILES = {
     "workspace.css",
     "emotes.js",
     "twitch-adblock.js",
+    "THIRD_PARTY_NOTICES.md",
     "icons/icon16.png",
     "icons/icon32.png",
     "icons/icon48.png",
