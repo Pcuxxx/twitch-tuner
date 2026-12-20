@@ -116,6 +116,38 @@ h1 span { color: var(--accent); }
 .status-copy small { display: block; margin-top: 1px; color: var(--dim); font-size: 8px; }
 .version { color: #777b86; font-size: 9px; font-variant-numeric: tabular-nums; }
 
+.update-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 43px;
+  margin: -2px 0 10px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.update-copy { flex: 1; min-width: 0; }
+.update-eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: #888b97;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.update-status {
+  display: block;
+  color: #a0a2ad;
+  font-size: 8px;
+  line-height: 1.35;
+}
+.update-status[data-state="available"] { color: var(--mint); }
+.update-status[data-state="error"] { color: var(--red); }
+.update-actions { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.update-check, .update-download { min-height: 27px; padding: 5px 7px; font-size: 8px; }
+.update-download { border-color: #66547f; white-space: nowrap; }
+
 .tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
