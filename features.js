@@ -14,7 +14,17 @@
     '[data-a-target="live-channel-viewers-count"]',
     '[data-a-target="preview-card-live-tag"]'
   ];
-  const RESERVED_PATHS = new Set([
+  const IGNORED_CAPTURE_MUTATION_SELECTOR = [
+    '[data-a-target="chat-scroller"]',
+    '[data-test-selector="chat-scrollable-area__message-container"]',
+    '.chat-scrollable-area__message-container',
+    '#live-page-chat',
+    '.chat-shell',
+    '.video-player',
+    '[data-a-target="video-player"]'
+  ].join(",");
+
+    const RESERVED_PATHS = new Set([
     "directory", "downloads", "jobs", "settings", "subscriptions",
     "inventory", "wallet", "friends", "videos", "search", "p",
     "turbo", "drops", "following", "about", "login", "signup",
@@ -390,6 +400,13 @@
     }, delay);
   }
 
+  function shouldCaptureMutation(record) {
+    const target = record?.target;
+    const element = target?.nodeType === 1 ? target : target?.parentElement;
+    if (element?.closest?.(IGNORED_CAPTURE_MUTATION_SELECTOR)) return false;
+    return true;
+  }
+
   function observePageBriefly() {
     const isDirectory = /^\/directory(?:\/|$)/i.test(location.pathname);
     if ((!isDirectory && !channelFromPath()) || pageObserver || !document.body) return;
@@ -401,8 +418,10 @@
       pageObserver?.disconnect();
       pageObserver = null;
     };
-    pageObserver = new MutationObserver(() => scheduleCapture(1800));
-    pageObserver.observe(root, { childList: true, subtree: true });
+    pageObserver = new MutationObserver((records) => {
+      if (records.some(shouldCaptureMutation)) scheduleCapture(1800);
+    });
+    pageObserver.observe(root, { childList: true, subtree: true, characterData: true });
     window.setTimeout(stop, 14000);
   }
 
