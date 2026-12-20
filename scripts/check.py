@@ -77,6 +77,13 @@ def main() -> None:
     if "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest" not in popup_js:
         fail("Не найден адрес GitHub Releases API")
 
+    if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js:
+        fail("Автообновление состояния плеера должно работать с интервалом 3 секунды")
+    if "playerUpdatedAt" not in ids or "schedulePlayerPolling" not in popup_js:
+        fail("В popup отсутствует индикатор или цикл автообновления состояния плеера")
+    if "stopPlayerPolling" not in popup_js or 'window.addEventListener("pagehide"' not in popup_js:
+        fail("Опрос плеера должен останавливаться при закрытии popup")
+
     for script in ("background.js", "content.js", "popup.js"):
         try:
             subprocess.run(["node", "--check", str(ROOT / script)], check=True, capture_output=True, text=True)
