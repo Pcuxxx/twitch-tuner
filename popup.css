@@ -356,3 +356,18 @@ button:disabled { opacity: .45; cursor: wait; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+
+.api-key-input {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid #41444e;
+  border-radius: 0;
+  background: #1b1d23;
+  color: #eeeef2;
+  font-size: 9px;
+}
+.api-key-input::placeholder { color: #777b86; }
+.api-key-input:focus { border-color: #8d78b0; }
