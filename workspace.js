@@ -262,7 +262,7 @@
       console.error("Twitch Tuner: не удалось сохранить рабочую панель.", error);
       setStatus("Не удалось сохранить изменения");
     });
-    return operation;
+    return workspaceSaveQueue;
   }
 
   async function getTargetTab() {
