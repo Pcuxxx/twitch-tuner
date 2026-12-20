@@ -500,7 +500,9 @@ async function saveWorkspaceObservations(rawSamples) {
       const threshold = Math.round(Number(saved?.viewerThreshold) || 0);
       const thresholdAlreadyNotified = previous.thresholdNotifiedFor === threshold &&
         observation.capturedAt - (previous.thresholdNotifiedAt || 0) < 6 * 60 * 60 * 1000;
-      if (threshold > 0 && Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
+      const previousViewerCountKnown = previous.viewerCount !== null && previous.viewerCount !== undefined &&
+        Number.isFinite(oldViewers);
+      if (threshold > 0 && previousViewerCountKnown && Number.isFinite(newViewers) &&
           oldViewers < threshold && newViewers >= threshold && !thresholdAlreadyNotified) {
         await sendChannelNotification("threshold", "Канал достиг заданной аудитории",
           observation.channel + " достиг " + threshold.toLocaleString("ru-RU") + " зрителей.");
