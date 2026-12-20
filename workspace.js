@@ -4,12 +4,14 @@
   const WORKSPACE_KEY = "tt_workspace_v1";
   const SAMPLES_KEY = "tt_observations_v1";
   const PLAYER_HISTORY_KEY = "tt_player_history_v1";
+  const CHANNEL_STATUS_KEY = "tt_channel_status_v1";
   const MAX_SAVED_CHANNELS = 100;
   const byId = (id) => document.getElementById(id);
   const state = {
     workspace: { channels: [], multiviewChannels: [], notificationsEnabled: true },
     samples: [],
     playerHistory: [],
+    channelStatuses: {},
     tabId: null
   };
 
@@ -46,7 +48,7 @@
   }
 
   async function loadData() {
-    const stored = await chrome.storage.local.get([WORKSPACE_KEY, SAMPLES_KEY, PLAYER_HISTORY_KEY]);
+    const stored = await chrome.storage.local.get([WORKSPACE_KEY, SAMPLES_KEY, PLAYER_HISTORY_KEY, CHANNEL_STATUS_KEY]);
     const workspace = stored[WORKSPACE_KEY] && typeof stored[WORKSPACE_KEY] === "object"
       ? stored[WORKSPACE_KEY] : {};
     state.workspace = {
@@ -63,6 +65,8 @@
     ).slice(-1200) : [];
     state.playerHistory = Array.isArray(stored[PLAYER_HISTORY_KEY])
       ? stored[PLAYER_HISTORY_KEY].filter((sample) => sample && Number.isFinite(sample.capturedAt)).slice(-60) : [];
+    state.channelStatuses = stored[CHANNEL_STATUS_KEY] && typeof stored[CHANNEL_STATUS_KEY] === "object"
+      ? stored[CHANNEL_STATUS_KEY] : {};
     byId("workspaceVersion").textContent = "v" + chrome.runtime.getManifest().version;
     renderAll();
   }
@@ -208,8 +212,11 @@
       link.href = "https://www.twitch.tv/" + encodeURIComponent(channel.name);
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      identity.append(link, create("div", "data-meta",
-        channel.lastStatus === "live" ? "Последний статус: эфир" : channel.group ? "Группа: " + channel.group : "Личный список"));
+      const status = state.channelStatuses[channel.name];
+      const statusLabel = status && status.updatedAt
+        ? status.isLive ? "Последний статус: эфир" : "Последний статус: не в эфире"
+        : channel.group ? "Группа: " + channel.group : "Личный список";
+      identity.append(link, create("div", "data-meta", statusLabel));
 
       const groupWrap = create("div", "channel-extra");
       groupWrap.append(create("label", "field-label", "Группа"));
