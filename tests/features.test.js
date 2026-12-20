@@ -133,8 +133,9 @@ test("directory fallback reuses each card container during capture", () => {
   assert.ok(harness.samples.every((item) => item.type === "channel"));
   // The card tree is deliberately three ancestors deep. A cache should make
   // each ancestor's visible text be read only during the first lookup.
-  assert.ok(
-    harness.textReads <= harness.cardCount * 8,
-    "expected at most eight text/layout reads per card, got " + harness.textReads
+  assert.equal(
+    harness.textReads,
+    harness.cardCount * 6,
+    "expected six text/layout reads per card after caching, got " + harness.textReads
   );
 });
