@@ -45,7 +45,7 @@ def main() -> None:
     required = [
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
-        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js",
+        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -158,12 +158,17 @@ def main() -> None:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
 
     emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
-    for marker in ("7TV", "api.7tv.app/v3/emote-sets/global", "api.betterttv.net/3/cached/emotes/global",
-                   "api.frankerfacez.com/v1/set/global", "resolveTwitchId", "FAVORITES_KEY", "image.loading = \"lazy\""):
+    for marker in ("tt_emote_engine_cache_v1", "api.7tv.app/v3/emote-sets/global",
+                   "api.betterttv.net/3/cached/emotes/global", "api.frankerfacez.com/v1/set/global",
+                   "renderMessage", "tt-custom-emote", "image.loading = \"lazy\""):
         if marker not in emotes_js:
-            fail("В Emote Lab отсутствует ожидаемая возможность: " + marker)
-    if "data-panel=\"emotes\"" not in (ROOT / "workspace.html").read_text(encoding="utf-8"):
-        fail("Раздел Emote Lab отсутствует в навигации рабочей панели")
+            fail("В обработчике эмотов чата отсутствует ожидаемая функция: " + marker)
+    adblock_js = (ROOT / "twitch-adblock.js").read_text(encoding="utf-8")
+    for marker in ("TwitchAdSolutions", "twitch-adblock-config:v1", "startVaft", "IsAdStrippingEnabled"):
+        if marker not in adblock_js:
+            fail("В обработчике видеорекламы отсутствует ожидаемый элемент: " + marker)
+    if "data-panel=\"emotes\"" in (ROOT / "workspace.html").read_text(encoding="utf-8"):
+        fail("Emote Lab не должен присутствовать в рабочей панели")
 
     features_js = (ROOT / "features.js").read_text(encoding="utf-8")
     for marker in ("TT_OPEN_MULTIVIEW", "TT_GET_PAGE_SNAPSHOT", "TT_SAVE_OBSERVATIONS",
@@ -182,7 +187,7 @@ def main() -> None:
     for marker in ("min-width: 400px", "min-height: 300px", "min-height: 672px", 'data-count="2"', "overflow: auto"):
         if marker not in features_css:
             fail(f"Multiview не сохраняет минимальный размер плеера: {marker}")
-    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js", "emotes.js"):
+    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js", "emotes.js", "twitch-adblock.js"):
         try:
             subprocess.run(
                 ["node", "--check", str(ROOT / script)],
@@ -219,7 +224,7 @@ def main() -> None:
                 fail("В архиве отсутствует папка Twitch-Tuner/ или manifest.json внутри неё")
             if any(name.startswith(("Twitch-Tuner/.github/", "Twitch-Tuner/scripts/", "Twitch-Tuner/store-assets/")) for name in names):
                 fail("В установочный ZIP попали файлы разработки")
-            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js"):
+            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js"):
                 if "Twitch-Tuner/" + runtime_file not in names:
                     fail(f"В ZIP отсутствует модуль рабочей панели: {runtime_file}")
             zipped_manifest = json.loads(archive.read("Twitch-Tuner/manifest.json").decode("utf-8"))
