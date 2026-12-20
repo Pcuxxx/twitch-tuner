@@ -173,8 +173,15 @@ test("chat and player mutations do not reschedule the page capture debounce", ()
       return selector.includes('[data-a-target="chat-scroller"]') ? this : null;
     }
   };
+  const playerTarget = {
+    nodeType: 1,
+    closest(selector) {
+      return selector.includes(".video-player") ? this : null;
+    }
+  };
 
   harness.triggerMutation(chatTarget);
+  harness.triggerMutation(playerTarget);
   assert.equal(harness.pendingCaptureTimers(), 0);
 
   const channelTarget = {
