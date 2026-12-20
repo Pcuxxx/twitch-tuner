@@ -70,12 +70,15 @@ def main() -> None:
     if missing_ids:
         fail(f"popup.js обращается к отсутствующим HTML id: {', '.join(missing_ids)}")
 
-    if "checkUpdates" not in ids or "downloadUpdate" not in ids:
-        fail("В popup отсутствуют элементы проверки обновлений")
-    if "https://api.github.com/*" not in (manifest.get("optional_host_permissions") or []):
-        fail("Для ручной проверки релизов не задан optional_host_permissions")
-    if "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest" not in popup_js:
-        fail("Не найден адрес GitHub Releases API")
+    for required_id in ("exportSettings", "importSettings", "importSettingsFile", "transferStatus"):
+        if required_id not in ids:
+            fail(f"В popup отсутствует элемент переноса настроек: {required_id}")
+    if "SETTINGS_BACKUP_FORMAT" not in popup_js or "sanitizeImportedSettings" not in popup_js:
+        fail("Не найдена безопасная система экспорта и импорта настроек")
+    if manifest.get("optional_host_permissions"):
+        fail("Store package не должен запрашивать необязательный доступ к GitHub API")
+    if "api.github.com" in popup_js or "chrome.permissions.request" in popup_js:
+        fail("В store build остался ручной загрузчик обновлений вместо Edge Add-ons")
 
     if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js:
         fail("Автообновление состояния плеера должно работать с интервалом 3 секунды")
