@@ -55,6 +55,120 @@ const SETTINGS_BACKUP_FORMAT = "twitch-tuner-settings";
 const SETTINGS_BACKUP_SCHEMA = 1;
 const ALLOWED_QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
 
+const RELEASE_API_URL = "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest";
+const RELEASE_DOWNLOAD_PREFIX = "https://github.com/Pcuxxx/twitch-tuner/releases/download/";
+const RELEASE_PAGE_PREFIX = "https://github.com/Pcuxxx/twitch-tuner/releases/tag/";
+const RELEASE_TIMEOUT_MS = 9000;
+let updateTargetUrl = "";
+
+function setUpdateStatus(message, state = "") {
+  const status = $("updateStatus");
+  status.textContent = message;
+  if (state) status.dataset.state = state;
+  else delete status.dataset.state;
+}
+
+function parseReleaseVersion(value) {
+  const match = String(value || "").trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function compareReleaseVersions(left, right) {
+  const a = parseReleaseVersion(left);
+  const b = parseReleaseVersion(right);
+  if (!a || !b) throw new Error("Не удалось распознать номер версии.");
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] > b[index]) return 1;
+    if (a[index] < b[index]) return -1;
+  }
+  return 0;
+}
+
+async function checkForUpdates() {
+  const button = $("checkUpdates");
+  const downloadButton = $("downloadUpdate");
+  const currentVersion = chrome.runtime.getManifest().version;
+  button.disabled = true;
+  button.textContent = "Проверка…";
+  downloadButton.hidden = true;
+  updateTargetUrl = "";
+  setUpdateStatus("Запрашиваю последний GitHub-релиз…");
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), RELEASE_TIMEOUT_MS);
+  try {
+    const response = await fetch(RELEASE_API_URL, {
+      method: "GET",
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
+      signal: controller.signal
+    });
+    if (response.status === 403 || response.status === 429) {
+      throw new Error("GitHub временно ограничил запросы. Попробуй проверить позже.");
+    }
+    if (!response.ok) {
+      throw new Error("GitHub вернул ошибку HTTP " + response.status + ".");
+    }
+
+    const release = await response.json();
+    const latestVersion = String(release.tag_name || "").replace(/^v/i, "");
+    const comparison = compareReleaseVersions(latestVersion, currentVersion);
+    if (comparison <= 0) {
+      setUpdateStatus(comparison === 0
+        ? "Установлена последняя версия · v" + currentVersion
+        : "Установленная версия новее последнего релиза · v" + currentVersion);
+      return;
+    }
+
+    const expectedAssetName = "Twitch-Tuner-v" + latestVersion + ".zip";
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const packageAsset = assets.find((asset) =>
+      asset && asset.name === expectedAssetName &&
+      typeof asset.browser_download_url === "string" &&
+      asset.browser_download_url.startsWith(RELEASE_DOWNLOAD_PREFIX)
+    );
+    const releasePage = typeof release.html_url === "string" && release.html_url.startsWith(RELEASE_PAGE_PREFIX)
+      ? release.html_url : "";
+
+    if (packageAsset) {
+      updateTargetUrl = packageAsset.browser_download_url;
+      downloadButton.textContent = "Скачать ZIP";
+    } else if (releasePage) {
+      updateTargetUrl = releasePage;
+      downloadButton.textContent = "Открыть релиз";
+    } else {
+      throw new Error("Новая версия найдена, но ссылка на её релиз недоступна.");
+    }
+
+    setUpdateStatus("Доступна v" + latestVersion + " · установлена v" + currentVersion, "available");
+    downloadButton.hidden = false;
+  } catch (error) {
+    const message = error && error.name === "AbortError"
+      ? "GitHub не ответил за 9 секунд. Проверь соединение и повтори."
+      : (error && error.message) || "Не удалось проверить обновления.";
+    setUpdateStatus(message, "error");
+  } finally {
+    window.clearTimeout(timeoutId);
+    button.disabled = false;
+    button.textContent = "Проверить снова";
+  }
+}
+
+async function openAvailableUpdate() {
+  if (!updateTargetUrl) return;
+  const button = $("downloadUpdate");
+  button.disabled = true;
+  try {
+    await chrome.tabs.create({ url: updateTargetUrl });
+    setUpdateStatus("Ссылка открыта. После скачивания замени файлы в папке Twitch-Tuner и нажми Reload в менеджере расширений.");
+  } catch (error) {
+    console.error("Twitch Tuner: не удалось открыть страницу обновления.", error);
+    setUpdateStatus("Не удалось открыть ссылку. Проверь доступ к GitHub.", "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function setTransferStatus(message, isError = false) {
   $("transferStatus").textContent = message;
   $("transferStatus").classList.toggle("is-error", isError);
@@ -625,7 +739,11 @@ async function checkChat() {
 }
 
 function bindUiEvents() {
-  $("extensionVersion").textContent = `v${chrome.runtime.getManifest().version}`;
+  const currentVersion = chrome.runtime.getManifest().version;
+  $("extensionVersion").textContent = `v${currentVersion}`;
+  setUpdateStatus("Установлена версия v" + currentVersion);
+  $("checkUpdates").addEventListener("click", checkForUpdates);
+  $("downloadUpdate").addEventListener("click", openAvailableUpdate);
   CHECKBOX_IDS.forEach((id) => $(id).addEventListener("change", () => queueSave()));
   $("quality").addEventListener("change", () => queueSave());
   $("streamsChartsRefreshMinutes").addEventListener("change", () => queueSave());

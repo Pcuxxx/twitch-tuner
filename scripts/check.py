@@ -64,7 +64,7 @@ def main() -> None:
         fail("Не зарегистрирован MAIN-world bridge для прямого управления плеером")
 
     hosts = set(manifest.get("host_permissions") or [])
-    for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*"):
+    for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*", "https://api.github.com/*"):
         if host not in hosts:
             fail(f"Не добавлено разрешение для внешнего источника: {host}")
 
@@ -81,11 +81,16 @@ def main() -> None:
     if missing_ids:
         fail(f"popup.js обращается к отсутствующим HTML id: {', '.join(missing_ids)}")
 
-    for required_id in ("exportSettings", "importSettings", "importSettingsFile", "transferStatus", "viewerComparisonEnabled", "streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes"):
+    for required_id in ("exportSettings", "importSettings", "importSettingsFile", "transferStatus", "viewerComparisonEnabled", "streamsChartsClientId", "streamschartsToken", "streamsChartsRefreshMinutes", "updateStatus", "checkUpdates", "downloadUpdate"):
         if required_id not in ids:
             fail(f"В popup отсутствует элемент переноса настроек: {required_id}")
     if "SETTINGS_BACKUP_FORMAT" not in popup_js or "sanitizeImportedSettings" not in popup_js:
         fail("Не найдена система экспорта и импорта настроек")
+    for marker in ("RELEASE_API_URL", "checkForUpdates", "openAvailableUpdate", "RELEASE_TIMEOUT_MS"):
+        if marker not in popup_js:
+            fail("Не найдена проверка обновлений в popup: " + marker)
+    if "Запрашиваю последний GitHub-релиз" not in popup_js or "Проверить снова" not in popup_js:
+        fail("Проверка обновлений должна давать понятный статус и повторный запуск")
 
     if "PLAYER_REFRESH_INTERVAL_MS = 3000" not in popup_js or "HOME_REFRESH_INTERVAL_MS = 6000" not in popup_js:
         fail("Неверные интервалы автоматической диагностики")
@@ -129,7 +134,7 @@ def main() -> None:
             fail(f"В page bridge отсутствует ожидаемый элемент API: {marker}")
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for expected in ("## Установка", "## Как обновлять", "## Конфиденциальность", "## Ограничения"):
+    for expected in ("### Обновления", "## Установка", "## Как обновлять", "## Конфиденциальность", "## Ограничения"):
         if expected not in readme:
             fail(f"В README отсутствует раздел: {expected}")
     for forbidden in ("Partner Center", "Edge Add-ons", "package_store.py", "publish-edge-addons"):
