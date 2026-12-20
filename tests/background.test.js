@@ -1,0 +1,143 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+function clone(value) {
+  return structuredClone(value);
+}
+
+function createBackgroundHarness({ failFirstWrite = false } = {}) {
+  const state = {};
+  const listeners = [];
+  let failedWrite = false;
+
+  const chrome = {
+    runtime: {
+      onInstalled: { addListener() {} },
+      onStartup: { addListener() {} },
+      onMessage: {
+        addListener(listener) { listeners.push(listener); }
+      }
+    },
+    storage: {
+      local: {
+        async get(keys) {
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          if (keys === null) return clone(state);
+          const names = Array.isArray(keys)
+            ? keys
+            : typeof keys === "string"
+              ? [keys]
+              : Object.keys(keys || {});
+          const result = {};
+          for (const key of names) {
+            if (Object.prototype.hasOwnProperty.call(state, key)) result[key] = clone(state[key]);
+          }
+          return result;
+        },
+        async set(values) {
+          const samples = values.tt_observations_v1 || [];
+          const channel = samples[0]?.channel || "";
+          if (failFirstWrite && !failedWrite) {
+            failedWrite = true;
+            throw new Error("simulated storage write failure");
+          }
+          // Force the first channel's write to finish after the second channel's write.
+          const delay = channel === "alpha" ? 30 : 1;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          Object.assign(state, clone(values));
+        },
+        async remove(keys) {
+          for (const key of Array.isArray(keys) ? keys : [keys]) delete state[key];
+        }
+      },
+      onChanged: { addListener() {} }
+    },
+    notifications: {
+      create: async () => {},
+      onClicked: { addListener() {} }
+    },
+    declarativeNetRequest: {
+      getDynamicRules: async () => [],
+      updateDynamicRules: async () => {}
+    }
+  };
+
+  const source = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
+  vm.runInNewContext(source, { chrome, console: { warn() {}, error() {}, log() {} } }, {
+    filename: "background.js"
+  });
+
+  function send(message) {
+    return new Promise((resolve, reject) => {
+      let pending = false;
+      let settled = false;
+      const respond = (value) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      for (const listener of listeners) {
+        try {
+          if (listener(message, {}, respond) === true) pending = true;
+        } catch (error) {
+          reject(error);
+          return;
+        }
+      }
+      if (!pending && !settled) resolve(undefined);
+      const timeout = setTimeout(() => {
+        if (!settled) reject(new Error("background message timed out"));
+      }, 1000);
+      Promise.resolve().then(() => {
+        if (settled) clearTimeout(timeout);
+      });
+    });
+  }
+
+  return { send, state };
+}
+
+function sample(channel) {
+  return {
+    type: "channel",
+    key: channel,
+    channel,
+    title: "Test stream",
+    pageTitle: channel,
+    category: "Just Chatting",
+    viewerCount: 123,
+    isLive: true,
+    statusKnown: false,
+    capturedAt: Date.now(),
+    sourcePath: "/"
+  };
+}
+
+test("concurrent Twitch tabs do not overwrite each other's observations", async () => {
+  const harness = createBackgroundHarness();
+  const [alpha, beta] = await Promise.all([
+    harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("alpha")] }),
+    harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("beta")] })
+  ]);
+
+  assert.equal(alpha?.ok, true);
+  assert.equal(beta?.ok, true);
+  const channels = new Set((harness.state.tt_observations_v1 || []).map((item) => item.channel));
+  assert.deepEqual([...channels].sort(), ["alpha", "beta"]);
+});
+
+test("a failed observation write does not block later saves", async () => {
+  const harness = createBackgroundHarness({ failFirstWrite: true });
+  const first = await harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("alpha")] });
+  const second = await harness.send({ type: "TT_SAVE_OBSERVATIONS", samples: [sample("beta")] });
+
+  assert.equal(first?.ok, false);
+  assert.equal(second?.ok, true);
+  const channels = (harness.state.tt_observations_v1 || []).map((item) => item.channel);
+  assert.deepEqual(channels, ["beta"]);
+});
