@@ -160,7 +160,7 @@ def main() -> None:
     emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
     for marker in ("tt_emote_engine_cache_v1", "api.7tv.app/v3/emote-sets/global",
                    "api.betterttv.net/3/cached/emotes/global", "api.frankerfacez.com/v1/set/global",
-                   "renderMessage", "tt-custom-emote", "image.loading = \"lazy\""):
+                   "renderMessage", "tt-custom-emote", "image.loading=\"lazy\""):
         if marker not in emotes_js:
             fail("В обработчике эмотов чата отсутствует ожидаемая функция: " + marker)
     adblock_js = (ROOT / "twitch-adblock.js").read_text(encoding="utf-8")
