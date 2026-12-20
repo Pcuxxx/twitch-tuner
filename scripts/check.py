@@ -45,7 +45,7 @@ def main() -> None:
     required = [
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
-        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css",
+        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -65,7 +65,7 @@ def main() -> None:
         fail("Не зарегистрирован MAIN-world bridge для прямого управления плеером")
 
     hosts = set(manifest.get("host_permissions") or [])
-    for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*", "https://api.github.com/*"):
+    for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*", "https://api.github.com/*", "https://gql.twitch.tv/*", "https://api.7tv.app/*", "https://api.betterttv.net/*", "https://api.frankerfacez.com/*"):
         if host not in hosts:
             fail(f"Не добавлено разрешение для внешнего источника: {host}")
 
@@ -157,6 +157,14 @@ def main() -> None:
     if workspace_missing:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
 
+    emotes_js = (ROOT / "emotes.js").read_text(encoding="utf-8")
+    for marker in ("7TV", "api.7tv.app/v3/emote-sets/global", "api.betterttv.net/3/cached/emotes/global",
+                   "api.frankerfacez.com/v1/set/global", "resolveTwitchId", "FAVORITES_KEY", "image.loading = \"lazy\""):
+        if marker not in emotes_js:
+            fail("В Emote Lab отсутствует ожидаемая возможность: " + marker)
+    if "data-panel=\"emotes\"" not in (ROOT / "workspace.html").read_text(encoding="utf-8"):
+        fail("Раздел Emote Lab отсутствует в навигации рабочей панели")
+
     features_js = (ROOT / "features.js").read_text(encoding="utf-8")
     for marker in ("TT_OPEN_MULTIVIEW", "TT_GET_PAGE_SNAPSHOT", "TT_SAVE_OBSERVATIONS",
                    "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \"lazy\""):
@@ -174,7 +182,7 @@ def main() -> None:
     for marker in ("min-width: 400px", "min-height: 300px", "min-height: 672px", 'data-count="2"', "overflow: auto"):
         if marker not in features_css:
             fail(f"Multiview не сохраняет минимальный размер плеера: {marker}")
-    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js"):
+    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js", "emotes.js"):
         try:
             subprocess.run(
                 ["node", "--check", str(ROOT / script)],
@@ -211,7 +219,7 @@ def main() -> None:
                 fail("В архиве отсутствует папка Twitch-Tuner/ или manifest.json внутри неё")
             if any(name.startswith(("Twitch-Tuner/.github/", "Twitch-Tuner/scripts/", "Twitch-Tuner/store-assets/")) for name in names):
                 fail("В установочный ZIP попали файлы разработки")
-            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css"):
+            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js"):
                 if "Twitch-Tuner/" + runtime_file not in names:
                     fail(f"В ZIP отсутствует модуль рабочей панели: {runtime_file}")
             zipped_manifest = json.loads(archive.read("Twitch-Tuner/manifest.json").decode("utf-8"))
