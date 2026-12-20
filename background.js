@@ -154,7 +154,9 @@ async function requestJson(url, headers = {}) {
       headers: { Accept: "application/json", ...headers },
       cache: "no-store",
       credentials: "omit",
-      redirect: "error",
+      // Streams Charts receives user-supplied credentials; never forward them through redirects.
+      // Public unauthenticated TwitchTracker requests retain normal redirect handling.
+      redirect: Object.keys(headers).length ? "error" : "follow",
       signal: controller.signal
     });
     if (!response.ok) {
