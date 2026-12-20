@@ -46,6 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
+        "tests/background-api.test.js", "tests/emotes.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -140,6 +141,10 @@ def main() -> None:
                    "TRACKER_CACHE_MS", "STREAM_LOOKUP_CACHE_MS"):
         if marker not in background_js:
             fail(f"В background отсутствует внешний источник: {marker}")
+    for marker in ("readResponseTextLimited", "MAX_METRIC_RESPONSE_BYTES", "MAX_EMOTE_RESPONSE_BYTES",
+                   "externalMetricRequests", "emoteApiRequests", "externalCacheGeneration", "externalCacheInvalidation", "removeMetric", 'redirect: "error"'):
+        if marker not in background_js:
+            fail("Не найдена защита внешних API-запросов: " + marker)
     popup_js = (ROOT / "popup.js").read_text(encoding="utf-8")
     if 'settings.streamschartsToken = "";' not in popup_js:
         fail("API Token Streams Charts должен исключаться из резервной копии")
@@ -179,6 +184,9 @@ def main() -> None:
     for marker in ("TwitchAdSolutions", "twitch-tuner:adblock-config:v1", "startVaft", "IsAdStrippingEnabled"):
         if marker not in adblock_js:
             fail("В обработчике видеорекламы отсутствует ожидаемый элемент: " + marker)
+    for marker in ("PARTIAL_CACHE_RETRY_MS = 5 * 60 * 1000", "cacheIsFresh", "retryAt", "successfulProviders"):
+        if marker not in emotes_js:
+            fail("Не найдена защита от неполного кеша эмотов: " + marker)
     if "data-panel=\"emotes\"" in (ROOT / "workspace.html").read_text(encoding="utf-8"):
         fail("Emote Lab не должен присутствовать в рабочей панели")
 
@@ -187,6 +195,8 @@ def main() -> None:
                    "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \"lazy\""):
         if marker not in features_js:
             fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
+    if "decodePathSegment" not in features_js:
+        fail("Обработка URL-категорий должна безопасно переживать некорректный percent-encoding")
     for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
                    "chrome.notifications.create", "isTransitionToLive"):
         if marker not in background_js:

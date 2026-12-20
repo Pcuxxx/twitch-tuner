@@ -90,7 +90,7 @@ chrome.runtime.onStartup.addListener(queueChatRuleSync);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.enabled || changes.hideChat || changes.blockChat) queueChatRuleSync();
-  if (changes.streamsChartsClientId || changes.streamschartsToken || changes.streamsChartsRefreshMinutes) {
+  if (changes.streamsChartsClientId || changes.streamschartsToken || changes.streamsChartsRefreshMinutes || changes.viewerComparisonEnabled) {
     clearExternalMetricCaches();
   }
 });
@@ -99,6 +99,54 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const TRACKER_CACHE_MS = 30 * 60 * 1000;
 const STREAM_LOOKUP_CACHE_MS = 6 * 60 * 60 * 1000;
 const METRICS_CACHE_PREFIX = "tt:viewer-metrics:";
+let externalCacheGeneration = 0;
+let externalCacheWriteQueue = Promise.resolve();
+let externalCacheInvalidation = Promise.resolve();
+const MAX_METRIC_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_EMOTE_RESPONSE_BYTES = 2500000;
+
+async function readResponseTextLimited(response, maximumBytes) {
+  const declaredLength = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
+    const error = new Error("Сервис вернул слишком большой ответ.");
+    error.code = "RESPONSE_TOO_LARGE";
+    try { await response.body?.cancel(); } catch (_) {}
+    throw error;
+  }
+
+  if (!response.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
+      const error = new Error("Сервис вернул слишком большой ответ.");
+      error.code = "RESPONSE_TOO_LARGE";
+      throw error;
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      totalBytes += value?.byteLength || 0;
+      if (totalBytes > maximumBytes) {
+        try { await reader.cancel(); } catch (_) {}
+        const error = new Error("Сервис вернул слишком большой ответ.");
+        error.code = "RESPONSE_TOO_LARGE";
+        throw error;
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } finally {
+    try { reader.releaseLock(); } catch (_) {}
+  }
+}
 
 async function requestJson(url, headers = {}) {
   const controller = new AbortController();
@@ -109,7 +157,9 @@ async function requestJson(url, headers = {}) {
       headers: { Accept: "application/json", ...headers },
       cache: "no-store",
       credentials: "omit",
-      redirect: "follow",
+      // Streams Charts receives user-supplied credentials; never forward them through redirects.
+      // Public unauthenticated TwitchTracker requests retain normal redirect handling.
+      redirect: Object.keys(headers).length ? "error" : "follow",
       signal: controller.signal
     });
     if (!response.ok) {
@@ -117,7 +167,7 @@ async function requestJson(url, headers = {}) {
       error.status = response.status;
       throw error;
     }
-    const body = await response.text();
+    const body = await readResponseTextLimited(response, MAX_METRIC_RESPONSE_BYTES);
     try { return JSON.parse(body); }
     catch (_) { throw new Error("Сервис вернул не JSON."); }
   } finally {
@@ -125,9 +175,11 @@ async function requestJson(url, headers = {}) {
   }
 }
 
-async function getStoredMetric(key, maxAgeMs) {
+async function getStoredMetric(key, maxAgeMs, generation = externalCacheGeneration) {
+  if (generation !== externalCacheGeneration) return null;
   try {
     const stored = (await chrome.storage.local.get(key))[key];
+    if (generation !== externalCacheGeneration) return null;
     if (stored && Number.isFinite(stored.fetchedAt) && Date.now() - stored.fetchedAt < maxAgeMs) {
       return stored.data;
     }
@@ -137,12 +189,30 @@ async function getStoredMetric(key, maxAgeMs) {
   return null;
 }
 
-async function storeMetric(key, data) {
-  try {
-    await chrome.storage.local.set({ [key]: { fetchedAt: Date.now(), data } });
-  } catch (_) {
-    // The next request can simply fetch the metric again.
-  }
+async function storeMetric(key, data, generation = externalCacheGeneration) {
+  const operation = externalCacheWriteQueue.then(async () => {
+    if (generation !== externalCacheGeneration) return;
+    try {
+      await chrome.storage.local.set({ [key]: { fetchedAt: Date.now(), data } });
+    } catch (_) {
+      // The next request can simply fetch the metric again.
+    }
+  });
+  externalCacheWriteQueue = operation.catch(() => {});
+  return operation;
+}
+
+async function removeMetric(key, generation = externalCacheGeneration) {
+  const operation = externalCacheWriteQueue.then(async () => {
+    if (generation !== externalCacheGeneration) return;
+    try {
+      await chrome.storage.local.remove(key);
+    } catch (_) {
+      // A stale lookup entry will be checked against the returned stream.
+    }
+  });
+  externalCacheWriteQueue = operation.catch(() => {});
+  return operation;
 }
 
 function finiteMetric(...values) {
@@ -155,9 +225,9 @@ function finiteMetric(...values) {
   return null;
 }
 
-async function fetchTwitchTrackerMetric(channel) {
+async function fetchTwitchTrackerMetric(channel, generation = externalCacheGeneration) {
   const cacheKey = METRICS_CACHE_PREFIX + "tracker:" + channel;
-  const cached = await getStoredMetric(cacheKey, TRACKER_CACHE_MS);
+  const cached = await getStoredMetric(cacheKey, TRACKER_CACHE_MS, generation);
   if (cached) return { ...cached, cached: true };
 
   try {
@@ -181,7 +251,7 @@ async function fetchTwitchTrackerMetric(channel) {
       updatedAt: Date.now(),
       sourceUrl: "https://twitchtracker.com/" + encodeURIComponent(channel)
     };
-    await storeMetric(cacheKey, result);
+    await storeMetric(cacheKey, result, generation);
     return result;
   } catch (error) {
     const status = error?.status === 403 ? "blocked"
@@ -204,9 +274,9 @@ function parseStreamsChartsTime(value) {
   return new Date(withZone).getTime();
 }
 
-async function getStreamsChartsStreamId(channel, headers) {
+async function getStreamsChartsStreamId(channel, headers, generation = externalCacheGeneration) {
   const cacheKey = METRICS_CACHE_PREFIX + "stream-id:" + channel;
-  const cached = await getStoredMetric(cacheKey, STREAM_LOOKUP_CACHE_MS);
+  const cached = await getStoredMetric(cacheKey, STREAM_LOOKUP_CACHE_MS, generation);
   if (cached?.streamId) return cached.streamId;
 
   const payload = await requestJson(
@@ -225,7 +295,7 @@ async function getStreamsChartsStreamId(channel, headers) {
   if (!/^\d{6,24}$/.test(streamId)) {
     throw new Error("Streams Charts не вернул ID текущей трансляции.");
   }
-  await storeMetric(cacheKey, { streamId });
+  await storeMetric(cacheKey, { streamId }, generation);
   return streamId;
 }
 
@@ -235,7 +305,7 @@ async function fetchStreamsChartsSeries(channel, streamId, headers) {
   return requestJson(url, headers);
 }
 
-async function fetchStreamsChartsMetric(channel, settings) {
+async function fetchStreamsChartsMetric(channel, settings, generation = externalCacheGeneration) {
   const clientId = String(settings.streamsChartsClientId || "").trim();
   const token = String(settings.streamschartsToken || "").trim();
   if (!clientId || !token) {
@@ -245,7 +315,7 @@ async function fetchStreamsChartsMetric(channel, settings) {
   const refreshMinutes = [360, 720, 1440].includes(Number(settings.streamsChartsRefreshMinutes))
     ? Number(settings.streamsChartsRefreshMinutes) : 360;
   const cacheKey = METRICS_CACHE_PREFIX + "streamscharts:" + channel;
-  const cached = await getStoredMetric(cacheKey, refreshMinutes * 60 * 1000);
+  const cached = await getStoredMetric(cacheKey, refreshMinutes * 60 * 1000, generation);
   if (cached) {
     const sampleAgeMs = Number.isFinite(cached.sampleAt) ? Date.now() - cached.sampleAt : Infinity;
     return { ...cached, cached: true, stale: sampleAgeMs > 15 * 60 * 1000 };
@@ -253,7 +323,7 @@ async function fetchStreamsChartsMetric(channel, settings) {
 
   const headers = { "Client-ID": clientId, Token: token };
   try {
-    let streamId = await getStreamsChartsStreamId(channel, headers);
+    let streamId = await getStreamsChartsStreamId(channel, headers, generation);
     let payload = await fetchStreamsChartsSeries(channel, streamId, headers);
     let points = Array.isArray(payload?.data) ? payload.data : [];
     let latest = [...points].reverse().find((point) => finiteMetric(point?.viewers) !== null);
@@ -263,8 +333,8 @@ async function fetchStreamsChartsMetric(channel, settings) {
     let sampleTime = parseStreamsChartsTime(latest?.time);
     if (!latest || !Number.isFinite(sampleTime) || Date.now() - sampleTime > 30 * 60 * 1000) {
       try {
-        await chrome.storage.local.remove(METRICS_CACHE_PREFIX + "stream-id:" + channel);
-        const refreshedStreamId = await getStreamsChartsStreamId(channel, headers);
+        await removeMetric(METRICS_CACHE_PREFIX + "stream-id:" + channel, generation);
+        const refreshedStreamId = await getStreamsChartsStreamId(channel, headers, generation);
         if (refreshedStreamId !== streamId) {
           streamId = refreshedStreamId;
           payload = await fetchStreamsChartsSeries(channel, streamId, headers);
@@ -295,7 +365,7 @@ async function fetchStreamsChartsMetric(channel, settings) {
       streamId,
       sourceUrl: "https://streamscharts.com/channels/" + encodeURIComponent(channel)
     };
-    await storeMetric(cacheKey, result);
+    await storeMetric(cacheKey, result, generation);
     return result;
   } catch (error) {
     const status = error?.status === 401 || error?.status === 403 ? "invalid-key"
@@ -314,30 +384,56 @@ async function fetchStreamsChartsMetric(channel, settings) {
   }
 }
 
-async function fetchExternalViewerMetrics(channel) {
+async function fetchExternalViewerMetricsUncached(channel) {
   if (!/^[a-z0-9_]{2,25}$/i.test(channel)) {
     return { ok: false, message: "Некорректное имя канала." };
   }
+  await externalCacheInvalidation;
+  const generation = externalCacheGeneration;
   const settings = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
+  if (generation !== externalCacheGeneration) return { ok: false, stale: true };
   if (!settings.viewerComparisonEnabled) return { ok: false, disabled: true };
   const [tracker, streamsCharts] = await Promise.all([
-    fetchTwitchTrackerMetric(channel),
-    fetchStreamsChartsMetric(channel, settings)
+    fetchTwitchTrackerMetric(channel, generation),
+    fetchStreamsChartsMetric(channel, settings, generation)
   ]);
   return { ok: true, channel, tracker, streamsCharts, fetchedAt: Date.now() };
 }
 
-async function clearExternalMetricCaches() {
-  try {
-    const all = await chrome.storage.local.get(null);
-    const keys = Object.keys(all).filter((key) => key.startsWith(METRICS_CACHE_PREFIX));
-    if (keys.length) await chrome.storage.local.remove(keys);
-  } catch (_) {
-    // Cache invalidation is best-effort.
-  }
+const externalMetricRequests = new Map();
+function fetchExternalViewerMetrics(channel) {
+  const key = String(channel || "").toLowerCase();
+  const existing = externalMetricRequests.get(key);
+  if (existing) return existing;
+  let request;
+  request = fetchExternalViewerMetricsUncached(key)
+    .finally(() => {
+      if (externalMetricRequests.get(key) === request) externalMetricRequests.delete(key);
+    });
+  externalMetricRequests.set(key, request);
+  return request;
 }
 
-async function fetchEmoteCatalogRequest(message) {
+function clearExternalMetricCaches() {
+  // Old requests may still finish, but their cache writes are rejected by generation.
+  externalCacheGeneration += 1;
+  externalMetricRequests.clear();
+
+  const operation = externalCacheWriteQueue.then(async () => {
+    try {
+      const all = await chrome.storage.local.get(null);
+      const keys = Object.keys(all).filter((key) => key.startsWith(METRICS_CACHE_PREFIX));
+      if (keys.length) await chrome.storage.local.remove(keys);
+    } catch (_) {
+      // Cache invalidation is best-effort.
+    }
+  });
+  externalCacheWriteQueue = operation.catch(() => {});
+  externalCacheInvalidation = externalCacheWriteQueue;
+  return externalCacheInvalidation;
+}
+
+async function fetchEmoteCatalogRequestUncached(message) {
   let url;
   try { url = new URL(String(message.url || "")); }
   catch (_) { return { ok: false, message: "Некорректный адрес API." }; }
@@ -379,12 +475,28 @@ async function fetchEmoteCatalogRequest(message) {
       credentials: "omit", cache: "no-store", redirect: "error", signal: controller.signal
     });
     if (!response.ok) return { ok: false, message: "API вернул HTTP " + response.status + "." };
-    const responseText = await response.text();
-    if (responseText.length > 2500000) return { ok: false, message: "Ответ API слишком большой." };
+    const responseText = await readResponseTextLimited(response, MAX_EMOTE_RESPONSE_BYTES);
     return { ok: true, data: JSON.parse(responseText) };
   } catch (error) {
     return { ok: false, message: error?.name === "AbortError" ? "API не ответил за 10 секунд." : "Не удалось получить каталог эмотов." };
   } finally { clearTimeout(timer); }
+}
+
+const emoteApiRequests = new Map();
+function fetchEmoteCatalogRequest(message) {
+  const url = String(message?.url || "");
+  const method = String(message?.method || "GET").toUpperCase();
+  const body = String(message?.body || "");
+  if (url.length > 2048 || body.length > 2048) {
+    return Promise.resolve({ ok: false, message: "Запрос к каталогу эмотов слишком большой." });
+  }
+  const key = method + "\u0000" + url + "\u0000" + body;
+  const existing = emoteApiRequests.get(key);
+  if (existing) return existing;
+  const request = fetchEmoteCatalogRequestUncached(message)
+    .finally(() => emoteApiRequests.delete(key));
+  emoteApiRequests.set(key, request);
+  return request;
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

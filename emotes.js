@@ -2,6 +2,7 @@
   "use strict";
   const CACHE_KEY = "tt_emote_engine_cache_v1";
   const CACHE_TTL = 6 * 60 * 60 * 1000;
+  const PARTIAL_CACHE_RETRY_MS = 5 * 60 * 1000;
   const MAX_GLOBAL = 3500;
   const MAX_CHANNEL = 420;
   const MAX_CHANNEL_CACHES = 6;
@@ -10,7 +11,7 @@
   const state = {
     enabled: true, initialized: false, channel: "", global: [], channelEmotes: [],
     index: new Map(), cache: { global: null, channels: {}, twitchIds: {} },
-    globalRequest: null, channelRequests: new Map()
+    globalRequest: null, channelRequests: new Map(), retryTimer: 0
   };
 
   function channelName(value) {
@@ -18,6 +19,52 @@
     return /^[a-z0-9_]{2,25}$/.test(name) && !RESERVED.has(name) ? name : "";
   }
   function currentChannel() { return channelName(location.pathname.split("/").filter(Boolean)[0] || ""); }
+
+  function cacheIsFresh(entry) {
+    const fetchedAt = Number(entry?.fetchedAt);
+    if (!Number.isFinite(fetchedAt) || fetchedAt <= 0 || fetchedAt > Date.now() + 60000) return false;
+    const age = Math.max(0, Date.now() - fetchedAt);
+    if (entry.complete === false) {
+      const retryAt = Number(entry.retryAt);
+      return Number.isFinite(retryAt) ? Date.now() < retryAt : age < PARTIAL_CACHE_RETRY_MS;
+    }
+    return age < CACHE_TTL;
+  }
+
+  function schedulePartialCacheRetry() {
+    if (state.retryTimer) window.clearTimeout(state.retryTimer);
+    state.retryTimer = 0;
+    if (!state.enabled) return;
+
+    const channel = currentChannel();
+    const entries = [state.cache.global, channel ? state.cache.channels?.[channel] : null]
+      .filter((entry) => entry?.complete === false);
+    if (!entries.length) return;
+
+    const retryTimes = entries.map((entry) => {
+      const retryAt = Number(entry.retryAt);
+      return Number.isFinite(retryAt) ? retryAt : Number(entry.fetchedAt) + PARTIAL_CACHE_RETRY_MS;
+    }).filter(Number.isFinite);
+    if (!retryTimes.length) return;
+
+    const nextRetryAt = Math.min(...retryTimes);
+    state.retryTimer = window.setTimeout(async () => {
+      state.retryTimer = 0;
+      if (!state.enabled) return;
+
+      const retryChannel = currentChannel();
+      const jobs = [];
+      if (state.cache.global?.complete === false && !cacheIsFresh(state.cache.global)) {
+        jobs.push(loadGlobal());
+      }
+      const channelCache = retryChannel ? state.cache.channels?.[retryChannel] : null;
+      if (channelCache?.complete === false && !cacheIsFresh(channelCache)) {
+        jobs.push(loadChannel(retryChannel));
+      }
+      await Promise.allSettled(jobs);
+      schedulePartialCacheRetry();
+    }, Math.max(250, nextRetryAt - Date.now() + 100));
+  }
 
   function api(url, method = "GET", body = "") {
     return new Promise((resolve, reject) => {
@@ -120,7 +167,7 @@
   async function loadGlobal() {
     if (state.globalRequest) return state.globalRequest;
     const cached = state.cache.global;
-    if (cached?.fetchedAt && Date.now()-cached.fetchedAt<CACHE_TTL) {
+    if (cacheIsFresh(cached)) {
       state.global = readCache(cached.emotes,"global"); rebuildIndex(); return state.global;
     }
     state.globalRequest = (async () => {
@@ -130,6 +177,7 @@
         ["ffz","https://api.frankerfacez.com/v1/set/global"]
       ];
       const responses = await Promise.allSettled(endpoints.map(([,url])=>api(url)));
+      const successfulProviders = responses.filter((result) => result.status === "fulfilled").length;
       const all = [];
       responses.forEach((result,index)=>{
         if (result.status!=="fulfilled") return;
@@ -143,11 +191,31 @@
         all.push(...unique(items.filter(Boolean),MAX_GLOBAL));
       });
       const cleaned=unique(all,MAX_GLOBAL*3);
-      if (cleaned.length) {
-        state.global=cleaned;
-        state.cache.global={fetchedAt:Date.now(),emotes:cleaned};
-        await saveCache(); rebuildIndex();
-      } else console.info("Twitch Tuner: глобальные каталоги эмотов временно недоступны.");
+      if (successfulProviders > 0) {
+        const fetchedAt = Date.now();
+        const complete = successfulProviders === endpoints.length;
+        state.global = cleaned;
+        state.cache.global = {
+          fetchedAt,
+          complete,
+          retryAt: fetchedAt + (complete ? CACHE_TTL : PARTIAL_CACHE_RETRY_MS),
+          emotes: cleaned
+        };
+        await saveCache();
+        rebuildIndex();
+      } else {
+        const failedAt = Date.now();
+        state.cache.global = {
+          fetchedAt: failedAt,
+          complete: false,
+          retryAt: failedAt + PARTIAL_CACHE_RETRY_MS,
+          emotes: state.global
+        };
+        await saveCache();
+        schedulePartialCacheRetry();
+        console.info("Twitch Tuner: глобальные каталоги эмотов временно недоступны.");
+      }
+      if (successfulProviders > 0) schedulePartialCacheRetry();
       return state.global;
     })().catch((error)=>{console.warn("Twitch Tuner: каталоги эмотов временно недоступны.",error);return state.global;})
       .finally(()=>{state.globalRequest=null;});
@@ -210,7 +278,7 @@
   }
   async function loadChannel(channel) {
     const cached=state.cache.channels?.[channel];
-    if (cached?.fetchedAt && Date.now()-cached.fetchedAt<CACHE_TTL) {
+    if (cacheIsFresh(cached)) {
       if (state.channel===channel) {state.channelEmotes=readCache(cached.emotes,"channel");rebuildIndex();}
       return;
     }
@@ -220,17 +288,47 @@
         ffzChannel(channel),
         twitchId(channel).then(async(id)=>{
           const [seven,bttv]=await Promise.allSettled([sevenChannel(id),bttvChannel(id)]);
-          return {seven:seven.status==="fulfilled"?seven.value:[],bttv:bttv.status==="fulfilled"?bttv.value:[]};
+          return {
+            seven:seven.status==="fulfilled"?seven.value:[],
+            bttv:bttv.status==="fulfilled"?bttv.value:[],
+            sevenAvailable:seven.status==="fulfilled",
+            bttvAvailable:bttv.status==="fulfilled"
+          };
         })
       ]);
-      if(ffz.status!=="fulfilled" && twitch.status!=="fulfilled") return;
+      const twitchResult = twitch.status === "fulfilled" ? twitch.value : null;
+      const successfulProviders = [
+        ffz.status === "fulfilled",
+        Boolean(twitchResult?.sevenAvailable),
+        Boolean(twitchResult?.bttvAvailable)
+      ];
+      if (!successfulProviders.some(Boolean)) {
+        const failedAt = Date.now();
+        state.cache.channels[channel] = {
+          fetchedAt: failedAt,
+          complete: false,
+          retryAt: failedAt + PARTIAL_CACHE_RETRY_MS,
+          emotes: Array.isArray(cached?.emotes) ? cached.emotes : []
+        };
+        await saveCache();
+        schedulePartialCacheRetry();
+        return;
+      }
       const list=[];
       if(ffz.status==="fulfilled") list.push(...ffz.value);
-      if(twitch.status==="fulfilled") list.push(...twitch.value.seven,...twitch.value.bttv);
+      if(twitchResult) list.push(...twitchResult.seven,...twitchResult.bttv);
       const cleaned=unique(list,MAX_CHANNEL*3);
-      state.cache.channels[channel]={fetchedAt:Date.now(),emotes:cleaned};
+      const fetchedAt = Date.now();
+      const complete = successfulProviders.every(Boolean);
+      state.cache.channels[channel]={
+        fetchedAt,
+        complete,
+        retryAt: fetchedAt + (complete ? CACHE_TTL : PARTIAL_CACHE_RETRY_MS),
+        emotes:cleaned
+      };
       await saveCache();
       if(state.channel===channel){state.channelEmotes=cleaned;rebuildIndex();}
+      schedulePartialCacheRetry();
     })().catch((error)=>console.warn("Twitch Tuner: набор эмотов канала временно недоступен.",error))
       .finally(()=>state.channelRequests.delete(channel));
     state.channelRequests.set(channel,request);
@@ -243,10 +341,11 @@
     state.channel=channel;state.channelEmotes=[];rebuildIndex();
     if(!channel)return;
     const cached=state.cache.channels?.[channel];
-    if(cached?.fetchedAt && Date.now()-cached.fetchedAt<CACHE_TTL){
+    if(cacheIsFresh(cached)){
       state.channelEmotes=readCache(cached.emotes,"channel");rebuildIndex();
     }
     await loadChannel(channel);
+    schedulePartialCacheRetry();
   }
 
   function emoteNode(item) {
@@ -300,7 +399,7 @@
   }
   async function initialize(enabled=true) {
     state.enabled=Boolean(enabled);if(!state.enabled)return;
-    if(state.initialized){loadGlobal();syncChannel();return;}
+    if(state.initialized){loadGlobal();syncChannel();schedulePartialCacheRetry();return;}
     state.initialized=true;
     try{
       const stored=await chrome.storage.local.get(CACHE_KEY),cache=stored[CACHE_KEY];
@@ -310,13 +409,18 @@
       };
     }catch(_){}
     if(!state.enabled)return;
-    if(state.cache.global?.fetchedAt&&Date.now()-state.cache.global.fetchedAt<CACHE_TTL)state.global=readCache(state.cache.global.emotes,"global");
+    if(cacheIsFresh(state.cache.global))state.global=readCache(state.cache.global.emotes,"global");
     state.channel="";
-    rebuildIndex();loadGlobal();syncChannel();
+    rebuildIndex();loadGlobal();syncChannel();schedulePartialCacheRetry();
   }
   function setEnabled(enabled){
     state.enabled=Boolean(enabled);
-    if(!state.enabled){rebuildIndex();return;}
+    if(!state.enabled){
+      if(state.retryTimer)window.clearTimeout(state.retryTimer);
+      state.retryTimer=0;
+      rebuildIndex();
+      return;
+    }
     rebuildIndex();
     initialize(true);
   }
