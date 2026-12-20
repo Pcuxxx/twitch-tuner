@@ -45,6 +45,7 @@ def main() -> None:
     required = [
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
+        "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -67,6 +68,9 @@ def main() -> None:
     for host in ("https://twitchtracker.com/*", "https://streamscharts.com/*", "https://api.github.com/*"):
         if host not in hosts:
             fail(f"Не добавлено разрешение для внешнего источника: {host}")
+
+    if not {"tabs", "notifications"}.issubset(set(manifest.get("permissions") or [])):
+        fail("Для рабочей панели нужны разрешения tabs и notifications")
 
     parser = IdCollector()
     parser.feed((ROOT / "popup.html").read_text(encoding="utf-8"))
@@ -141,7 +145,32 @@ def main() -> None:
         if forbidden in readme:
             fail(f"В README осталась отменённая магазинная инструкция: {forbidden}")
 
-    for script in ("background.js", "content.js", "page-bridge.js", "popup.js"):
+    workspace_parser = IdCollector()
+    workspace_parser.feed((ROOT / "workspace.html").read_text(encoding="utf-8"))
+    workspace_ids = workspace_parser.ids
+    workspace_duplicates = sorted({item for item in workspace_ids if workspace_ids.count(item) > 1})
+    if workspace_duplicates:
+        fail(f"Повторяются ID рабочей панели: {', '.join(workspace_duplicates)}")
+    workspace_js = (ROOT / "workspace.js").read_text(encoding="utf-8")
+    workspace_referenced = set(re.findall(r'byId\\(["\\']([^"\\']+)["\\']\\)', workspace_js))
+    workspace_missing = sorted(workspace_referenced - set(workspace_ids))
+    if workspace_missing:
+        fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
+
+    features_js = (ROOT / "features.js").read_text(encoding="utf-8")
+    for marker in ("TT_OPEN_MULTIVIEW", "TT_GET_PAGE_SNAPSHOT", "TT_SAVE_OBSERVATIONS",
+                   "collectDirectorySamples", "CHANNEL_SAMPLE_LIMIT", "loading = \\"lazy\\""):
+        if marker not in features_js:
+            fail(f"В модуле страниц отсутствует ожидаемая функция: {marker}")
+    for marker in ("OBSERVATION_LIMIT = 1200", "OBSERVATION_RETENTION_MS", "TT_SAVE_OBSERVATIONS",
+                   "chrome.notifications.create", "isTransitionToLive"):
+        if marker not in background_js:
+            fail(f"В фоне отсутствует локальная аналитика или уведомления: {marker}")
+    for marker in ("Twitch Tuner / Multiview", "player.twitch.tv", "muted: \\"true\\""):
+        if marker not in features_js:
+            fail(f"Не найдена реализация Multiview: {marker}")
+
+    for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js"):
         try:
             subprocess.run(
                 ["node", "--check", str(ROOT / script)],
@@ -178,6 +207,9 @@ def main() -> None:
                 fail("В архиве отсутствует папка Twitch-Tuner/ или manifest.json внутри неё")
             if any(name.startswith(("Twitch-Tuner/.github/", "Twitch-Tuner/scripts/", "Twitch-Tuner/store-assets/")) for name in names):
                 fail("В установочный ZIP попали файлы разработки")
+            for runtime_file in ("features.js", "features.css", "workspace.html", "workspace.js", "workspace.css"):
+                if "Twitch-Tuner/" + runtime_file not in names:
+                    fail(f"В ZIP отсутствует модуль рабочей панели: {runtime_file}")
             zipped_manifest = json.loads(archive.read("Twitch-Tuner/manifest.json").decode("utf-8"))
             if zipped_manifest.get("version") != version:
                 fail("Версия в ZIP не совпадает с manifest.json")
