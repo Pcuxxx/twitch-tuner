@@ -160,15 +160,22 @@
   }
 
   function collectChannelCards(root) {
-    // Cache card discovery only for this scan. Twitch replaces card DOM nodes as
-    // the directory updates, so keeping these references across scans is unsafe.
+    // Cache card discovery and text only for this scan. Twitch replaces card DOM
+    // nodes as the directory updates, so references must not survive this pass.
     const cardCache = new WeakMap();
+    const cardTextCache = new WeakMap();
+    const readCardText = (card) => {
+      if (cardTextCache.has(card)) return cardTextCache.get(card);
+      const text = card.innerText || card.textContent || "";
+      cardTextCache.set(card, text);
+      return text;
+    };
     let anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
     if (!anchors.length) {
       anchors = [...root.querySelectorAll('a[href^="/"]')].filter((anchor) => {
         if (!channelFromPath(anchor.getAttribute("href") || "")) return false;
         const card = getCardContainer(anchor, cardCache);
-        const cardText = card.innerText || card.textContent || "";
+        const cardText = readCardText(card);
         return /(?:viewers?|зрител(?:ей|я)?|live)/i.test(cardText);
       }).slice(0, 180);
     }
@@ -178,7 +185,7 @@
       const channel = channelFromPath(href);
       if (!channel || found.has(channel)) continue;
       const card = getCardContainer(anchor, cardCache);
-      const text = (card.innerText || card.textContent || "").replace(/\s+/g, " ").trim();
+      const text = readCardText(card).replace(/\s+/g, " ").trim();
       const viewerCount = parseCount(text);
       const liveTag = card.querySelector('[data-a-target="preview-card-live-tag"]');
       const title = (anchor.getAttribute("title") || anchor.getAttribute("aria-label") || anchor.textContent || "").trim();
