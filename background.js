@@ -28,7 +28,8 @@ const DEFAULTS = Object.freeze({
   viewerComparisonEnabled: true,
   streamsChartsClientId: "",
   streamschartsToken: "",
-  streamsChartsRefreshMinutes: 360
+  streamsChartsRefreshMinutes: 360,
+  blockTwitchAds: true
 });
 
 let syncQueue = Promise.resolve();
