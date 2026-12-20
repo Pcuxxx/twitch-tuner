@@ -43,6 +43,7 @@ const PLAYER_REFRESH_INTERVAL_MS = 3000;
 let playerRefreshTimer = 0;
 let playerRefreshInFlight = false;
 let currentPageIsTwitch = false;
+let playerPopupClosing = false;
 
 const GITHUB_RELEASES_API = "https://api.github.com/repos/Pcuxxx/twitch-tuner/releases/latest";
 const GITHUB_API_ORIGIN = "https://api.github.com/*";
@@ -395,14 +396,15 @@ async function refreshDiagnostics({ silent = false } = {}) {
   }
 }
 
-function stopPlayerPolling() {
+function stopPlayerPolling({ terminal = false } = {}) {
   if (playerRefreshTimer) window.clearTimeout(playerRefreshTimer);
   playerRefreshTimer = 0;
+  if (terminal) playerPopupClosing = true;
 }
 
 function schedulePlayerPolling() {
   stopPlayerPolling();
-  if (!currentPageIsTwitch || document.visibilityState !== "visible") return;
+  if (playerPopupClosing || !currentPageIsTwitch || document.visibilityState !== "visible") return;
   playerRefreshTimer = window.setTimeout(async () => {
     await refreshDiagnostics({ silent: true });
     schedulePlayerPolling();
@@ -410,6 +412,7 @@ function schedulePlayerPolling() {
 }
 
 function startPlayerPolling() {
+  if (playerPopupClosing) return;
   stopPlayerPolling();
   if (!currentPageIsTwitch || document.visibilityState !== "visible") return;
   refreshDiagnostics({ silent: true }).finally(schedulePlayerPolling);
@@ -419,7 +422,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") startPlayerPolling();
   else stopPlayerPolling();
 });
-window.addEventListener("pagehide", stopPlayerPolling, { once: true });
+window.addEventListener("pagehide", () => stopPlayerPolling({ terminal: true }), { once: true });
 
 function renderNetworkMetrics(network) {
   $("pingMedia").textContent = Number.isFinite(network.mediaMedianTtfb)
