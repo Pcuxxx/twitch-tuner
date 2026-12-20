@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Twitch Tuner — Performance & Chat Tools",
   "short_name": "Twitch Tuner",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Настройка видеоплеера Twitch, диагностика трансляций и инструменты для чата.",
   "minimum_chrome_version": "120",
   "permissions": [
@@ -13,7 +13,8 @@
     "https://www.twitch.tv/*",
     "https://m.twitch.tv/*",
     "https://twitchtracker.com/*",
-    "https://streamscharts.com/*"
+    "https://streamscharts.com/*",
+    "https://api.github.com/*"
   ],
   "background": {
     "service_worker": "background.js"
