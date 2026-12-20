@@ -67,7 +67,7 @@ function createDirectoryHarness(cardCount = 10) {
   const timers = [];
   const window = {
     setTimeout(callback, delay = 0) {
-      const timer = { callback, delay, cleared: false };
+      const timer = { callback, delay, cleared: false, executed: false };
       timers.push(timer);
       return timers.length;
     },
@@ -78,10 +78,17 @@ function createDirectoryHarness(cardCount = 10) {
     addEventListener() {}
   };
 
+  const mutationObservers = [];
   class FakeMutationObserver {
-    constructor(callback) { this.callback = callback; }
-    observe() {}
-    disconnect() {}
+    constructor(callback) {
+      this.callback = callback;
+      mutationObservers.push(this);
+    }
+    observe(rootNode, options) {
+      this.rootNode = rootNode;
+      this.options = options;
+    }
+    disconnect() { this.disconnected = true; }
   }
 
   const chrome = {
@@ -118,12 +125,19 @@ function createDirectoryHarness(cardCount = 10) {
 
   const captureTimer = timers.find((timer) => timer.delay === 1800);
   assert.ok(captureTimer, "directory capture timer should be scheduled");
+  captureTimer.executed = true;
   captureTimer.callback();
 
   return {
     cardCount,
     get textReads() { return textReads; },
-    get samples() { return capturedSamples; }
+    get samples() { return capturedSamples; },
+    triggerMutation(target) {
+      mutationObservers[0]?.callback([{ type: "childList", target, addedNodes: [] }]);
+    },
+    pendingCaptureTimers() {
+      return timers.filter((timer) => timer.delay === 1800 && !timer.cleared && !timer.executed).length;
+    }
   };
 }
 
@@ -148,4 +162,25 @@ test("directory fallback stops scanning after 180 eligible candidates", () => {
   assert.equal(harness.samples.length, 60);
   // Only the first 180 candidates are needed. Later links are never traversed.
   assert.equal(harness.textReads, 180 * 6);
+});
+
+
+test("chat and player mutations do not reschedule the page capture debounce", () => {
+  const harness = createDirectoryHarness(1);
+  const chatTarget = {
+    nodeType: 1,
+    closest(selector) {
+      return selector.includes('[data-a-target="chat-scroller"]') ? this : null;
+    }
+  };
+
+  harness.triggerMutation(chatTarget);
+  assert.equal(harness.pendingCaptureTimers(), 0);
+
+  const channelTarget = {
+    nodeType: 1,
+    closest() { return null; }
+  };
+  harness.triggerMutation(channelTarget);
+  assert.equal(harness.pendingCaptureTimers(), 1);
 });
