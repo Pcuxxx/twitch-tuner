@@ -135,7 +135,7 @@
         const provider=endpoints[index][0], payload=result.value;
         let items=[];
         if (provider==="7tv") {
-          const values=Array.isArray(payload?.emotes)?payload.emotes:Array.isArray(payload?.data?.emotes)?payload.data.emotes:[];
+          const values=Array.isArray(payload)?payload:Array.isArray(payload?.emotes)?payload.emotes:Array.isArray(payload?.data?.emotes)?payload.data.emotes:[];
           items=values.map((item)=>fromSeven(item,"global"));
         } else if (provider==="bttv") items=(Array.isArray(payload)?payload:[]).map((item)=>fromBttv(item,"global"));
         else items=ffzEmotes(payload,true).map((item)=>fromFfz(item,"global"));
@@ -197,6 +197,7 @@
           return {seven:seven.status==="fulfilled"?seven.value:[],bttv:bttv.status==="fulfilled"?bttv.value:[]};
         })
       ]);
+      if(ffz.status!=="fulfilled" && twitch.status!=="fulfilled") return;
       const list=[];
       if(ffz.status==="fulfilled") list.push(...ffz.value);
       if(twitch.status==="fulfilled") list.push(...twitch.value.seven,...twitch.value.bttv);
@@ -283,6 +284,7 @@
   function setEnabled(enabled){
     state.enabled=Boolean(enabled);
     if(!state.enabled){rebuildIndex();return;}
+    rebuildIndex();
     initialize(true);
   }
   window.TwitchTunerEmotes={initialize,setEnabled,syncChannel,hasEmotes:()=>Boolean(state.enabled&&state.index.size),renderMessage};
