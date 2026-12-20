@@ -2,7 +2,7 @@ name: Checks
 
 on:
   push:
-    branches: [main, "sync/**", "store/**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check-and-package:
-    name: Validate extension and build both packages
+    name: Validate extension and build install ZIP
     runs-on: ubuntu-latest
     steps:
       - name: Get source
@@ -25,18 +25,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run project checks and build Edge Add-ons ZIP
+      - name: Run checks and build single-folder ZIP
         run: python scripts/check.py
-      - name: Build developer ZIP
-        run: python scripts/package.py
-      - name: Save ZIPs as workflow artifacts
+      - name: Save install package
         uses: actions/upload-artifact@v4
         with:
-          name: twitch-tuner-builds
+          name: twitch-tuner-install
           path: |
             dist/Twitch-Tuner-v*.zip
-            dist/Twitch-Tuner-Edge-Addons-v*.zip
-            dist/*.sha256
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
