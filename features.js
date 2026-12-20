@@ -54,6 +54,18 @@
     return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
   }
 
+  function parseBareCount(text) {
+    const match = String(text || "").trim().match(/^([\d.,]+)\s*([kmb])?$/i);
+    if (!match) return null;
+    let numberText = match[1];
+    if (match[2]) numberText = numberText.replace(",", ".");
+    else numberText = numberText.replace(/[,.](?=\d{3}(?:\D|$))/g, "");
+    const number = Number.parseFloat(numberText);
+    if (!Number.isFinite(number)) return null;
+    const multiplier = ({ k: 1e3, m: 1e6, b: 1e9 })[(match[2] || "").toLowerCase()] || 1;
+    return Math.max(0, Math.round(number * multiplier));
+  }
+
   function findViewerNode(root = document) {
     for (const selector of VIEWER_SELECTORS) {
       const node = root.querySelector(selector);
@@ -71,12 +83,13 @@
     const channel = channelFromPath();
     if (!channel) return null;
     const viewerNode = findViewerNode();
-    const viewerCount = parseCount(viewerNode?.textContent || "");
+    const viewerCount = parseCount(viewerNode?.textContent || "") ??
+      (viewerNode ? parseBareCount(viewerNode.textContent) : null);
     const titleNode = document.querySelector('[data-a-target="stream-title"], h1');
-    const offlineNode = document.querySelector('[data-a-target="offline-channel-page"], [data-a-target="offline-channel-banner"]');
+    const offlineNode = document.querySelector('[data-a-target="offline-channel-page"], [data-a-target="offline-channel-banner"], [data-a-target="offline-channel-content"]');
     const titleText = document.title || "";
-    const liveKnown = viewerCount !== null || Boolean(offlineNode) || /\bLIVE\b/i.test(titleText);
-    const isLive = viewerCount !== null || /\bLIVE\b/i.test(titleText);
+    const liveKnown = Boolean(viewerNode || offlineNode || /\bLIVE\b/i.test(titleText));
+    const isLive = (Boolean(viewerNode) && !offlineNode) || /\bLIVE\b/i.test(titleText);
     return {
       type: "channel",
       key: channel,
@@ -104,7 +117,14 @@
   }
 
   function collectChannelCards(root) {
-    const anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
+    let anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
+    if (!anchors.length) {
+      anchors = [...root.querySelectorAll('a[href^="/"]')].filter((anchor) => {
+        if (!channelFromPath(anchor.getAttribute("href") || "")) return false;
+        const cardText = (getCardContainer(anchor).innerText || getCardContainer(anchor).textContent || "");
+        return /(?:viewers?|зрител(?:ей|я)?|live)/i.test(cardText);
+      }).slice(0, 180);
+    }
     const found = new Map();
     for (const anchor of anchors) {
       const href = anchor.getAttribute("href") || "";
@@ -182,15 +202,17 @@
   }
 
   function sendObservations(samples) {
-    if (!samples.length || !chrome?.runtime?.sendMessage) return;
-    chrome.runtime.sendMessage({ type: "TT_SAVE_OBSERVATIONS", samples }).catch(() => {});
+    if (!samples.length || !chrome?.runtime?.sendMessage) return Promise.resolve(null);
+    return chrome.runtime.sendMessage({ type: "TT_SAVE_OBSERVATIONS", samples }).catch(() => null);
   }
 
   function capturePage() {
+    const requests = [];
     const channelSample = readChannelPage();
-    if (channelSample) sendObservations([channelSample]);
+    if (channelSample) requests.push(sendObservations([channelSample]));
     const directorySamples = collectDirectorySamples();
-    if (directorySamples.length) sendObservations(directorySamples);
+    if (directorySamples.length) requests.push(sendObservations(directorySamples));
+    return Promise.all(requests);
   }
 
   function getVideoSnapshot() {
@@ -298,28 +320,29 @@
   }
 
   let captureTimer = 0;
-  let directoryObserver = null;
+  let pageObserver = null;
   function scheduleCapture(delay = 1800) {
     if (captureTimer) clearTimeout(captureTimer);
     captureTimer = window.setTimeout(() => {
       captureTimer = 0;
-      capturePage();
+      capturePage().catch(() => {});
     }, delay);
   }
 
-  function observeDirectoryBriefly() {
-    if (!/^\/directory(?:\/|$)/i.test(location.pathname) || directoryObserver || !document.body) return;
+  function observePageBriefly() {
+    const isDirectory = /^\/directory(?:\/|$)/i.test(location.pathname);
+    if ((!isDirectory && !channelFromPath()) || pageObserver || !document.body) return;
     const root = document.querySelector("main") || document.body;
     let disconnected = false;
     const stop = () => {
       if (disconnected) return;
       disconnected = true;
-      directoryObserver?.disconnect();
-      directoryObserver = null;
+      pageObserver?.disconnect();
+      pageObserver = null;
     };
-    directoryObserver = new MutationObserver(() => scheduleCapture(2200));
-    directoryObserver.observe(root, { childList: true, subtree: true });
-    window.setTimeout(stop, 18000);
+    pageObserver = new MutationObserver(() => scheduleCapture(1800));
+    pageObserver.observe(root, { childList: true, subtree: true });
+    window.setTimeout(stop, 14000);
   }
 
   document.addEventListener("click", (event) => {
@@ -327,10 +350,16 @@
     if (!anchor) return;
     const href = anchor.getAttribute("href") || "";
     if (/^\/(?:directory(?:\/|$)|[a-z0-9_]{2,25}(?:\/|$))/i.test(href)) {
-      scheduleCapture(2400);
+      window.setTimeout(() => {
+        scheduleCapture(1600);
+        observePageBriefly();
+      }, 700);
     }
   }, true);
-  window.addEventListener("popstate", () => scheduleCapture(1600));
+  window.addEventListener("popstate", () => {
+    scheduleCapture(1400);
+    window.setTimeout(observePageBriefly, 600);
+  });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "TT_GET_PAGE_SNAPSHOT") {
@@ -338,9 +367,10 @@
       return false;
     }
     if (message?.type === "TT_CAPTURE_PAGE_DATA") {
-      capturePage();
-      sendResponse({ ok: true });
-      return false;
+      capturePage()
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
     }
     if (message?.type === "TT_OPEN_MULTIVIEW") {
       sendResponse(openMultiview(message.channels));
@@ -357,10 +387,10 @@
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
       scheduleCapture();
-      observeDirectoryBriefly();
+      observePageBriefly();
     }, { once: true });
   } else {
     scheduleCapture();
-    observeDirectoryBriefly();
+    observePageBriefly();
   }
 })();
