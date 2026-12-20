@@ -1,0 +1,366 @@
+(() => {
+  "use strict";
+
+  const CHANNEL_SAMPLE_LIMIT = 60;
+  const DIRECTORY_SELECTORS = [
+    '[data-a-target="preview-card-title-link"]',
+    '[data-a-target="preview-card-image-link"]',
+    'a[data-a-target*="preview-card"]'
+  ].join(",");
+  const VIEWER_SELECTORS = [
+    '[data-a-target="animated-channel-viewers-count"]',
+    '[data-a-target="channel-viewers-count"]',
+    '[data-test-selector="channel-viewers-count"]',
+    '[data-a-target="live-channel-viewers-count"]',
+    '[data-a-target="preview-card-live-tag"]'
+  ];
+  const RESERVED_PATHS = new Set([
+    "directory", "downloads", "jobs", "settings", "subscriptions",
+    "inventory", "wallet", "friends", "videos", "search", "p",
+    "turbo", "drops", "following", "about", "login", "signup"
+  ]);
+
+  function normalizeChannel(value) {
+    return String(value || "").trim().replace(/^@/, "").toLowerCase();
+  }
+
+  function channelFromPath(pathname = location.pathname) {
+    const first = String(pathname).split("/").filter(Boolean)[0] || "";
+    const name = normalizeChannel(first);
+    if (!/^[a-z0-9_]{2,25}$/.test(name) || RESERVED_PATHS.has(name)) return "";
+    return name;
+  }
+
+  function parseCount(text) {
+    const value = String(text || "").replace(/\s+/g, " ").trim();
+    const match = value.match(/([\d.,]+)\s*([kmb])?\s*(?:viewers?|зрител(?:ей|я)?)/i);
+    if (!match) return null;
+    let numberText = match[1];
+    if (/[kmb]/i.test(match[2] || "")) {
+      numberText = numberText.replace(",", ".");
+    } else {
+      numberText = numberText.replace(/[,.](?=\d{3}(?:\D|$))/g, "");
+    }
+    const number = Number.parseFloat(numberText);
+    if (!Number.isFinite(number)) return null;
+    const multiplier = ({ k: 1e3, m: 1e6, b: 1e9 })[(match[2] || "").toLowerCase()] || 1;
+    return Math.max(0, Math.round(number * multiplier));
+  }
+
+  function visible(element) {
+    if (!element) return false;
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  }
+
+  function findViewerNode(root = document) {
+    for (const selector of VIEWER_SELECTORS) {
+      const node = root.querySelector(selector);
+      if (node && visible(node)) return node;
+    }
+    return null;
+  }
+
+  function readCategory() {
+    const link = document.querySelector('a[href*="/directory/category/"]');
+    return link?.textContent?.trim() || "";
+  }
+
+  function readChannelPage() {
+    const channel = channelFromPath();
+    if (!channel) return null;
+    const viewerNode = findViewerNode();
+    const viewerCount = parseCount(viewerNode?.textContent || "");
+    const titleNode = document.querySelector('[data-a-target="stream-title"], h1');
+    const offlineNode = document.querySelector('[data-a-target="offline-channel-page"], [data-a-target="offline-channel-banner"]');
+    const titleText = document.title || "";
+    const liveKnown = viewerCount !== null || Boolean(offlineNode) || /\bLIVE\b/i.test(titleText);
+    const isLive = viewerCount !== null || /\bLIVE\b/i.test(titleText);
+    return {
+      type: "channel",
+      key: channel,
+      channel,
+      title: (titleNode?.textContent || "").trim().slice(0, 180),
+      pageTitle: titleText.slice(0, 180),
+      category: readCategory().slice(0, 100),
+      viewerCount,
+      isLive,
+      statusKnown: liveKnown,
+      capturedAt: Date.now(),
+      sourcePath: location.pathname
+    };
+  }
+
+  function getCardContainer(anchor) {
+    let node = anchor;
+    for (let depth = 0; depth < 6 && node?.parentElement; depth += 1) {
+      const text = node.innerText || node.textContent || "";
+      if (/(?:viewers?|зрител(?:ей|я)?)/i.test(text) && text.length < 1800) return node;
+      if (node.matches?.("article")) return node;
+      node = node.parentElement;
+    }
+    return anchor.parentElement || anchor;
+  }
+
+  function collectChannelCards(root) {
+    const anchors = [...root.querySelectorAll(DIRECTORY_SELECTORS)];
+    const found = new Map();
+    for (const anchor of anchors) {
+      const href = anchor.getAttribute("href") || "";
+      const channel = channelFromPath(href);
+      if (!channel || found.has(channel)) continue;
+      const card = getCardContainer(anchor);
+      const text = (card.innerText || card.textContent || "").replace(/\s+/g, " ").trim();
+      const viewerCount = parseCount(text);
+      const liveTag = card.querySelector('[data-a-target="preview-card-live-tag"]');
+      const title = (anchor.getAttribute("title") || anchor.getAttribute("aria-label") || anchor.textContent || "").trim();
+      if (viewerCount === null && !liveTag) continue;
+      found.set(channel, {
+        type: "channel",
+        key: channel,
+        channel,
+        title: title.slice(0, 120),
+        viewerCount: viewerCount ?? 0,
+        isLive: true,
+        statusKnown: true,
+        capturedAt: Date.now(),
+        sourcePath: location.pathname
+      });
+      if (found.size >= CHANNEL_SAMPLE_LIMIT) break;
+    }
+    return [...found.values()];
+  }
+
+  function collectCategoryCards(root) {
+    const links = [...root.querySelectorAll('a[href*="/directory/category/"]')];
+    const found = new Map();
+    for (const link of links) {
+      const match = (link.getAttribute("href") || "").match(/\/directory\/category\/([^/?#]+)/i);
+      if (!match) continue;
+      const slug = decodeURIComponent(match[1]).toLowerCase();
+      if (!/^[a-z0-9_-]{2,100}$/.test(slug) || found.has(slug)) continue;
+      const card = getCardContainer(link);
+      const text = (card.innerText || card.textContent || "").replace(/\s+/g, " ").trim();
+      const viewerCount = parseCount(text);
+      const label = (link.getAttribute("title") || link.textContent || slug).trim().slice(0, 100);
+      found.set(slug, {
+        type: "category",
+        key: slug,
+        name: label || slug,
+        sampleViewerCount: viewerCount,
+        visibleChannelCount: null,
+        capturedAt: Date.now(),
+        sourcePath: location.pathname
+      });
+      if (found.size >= 40) break;
+    }
+    return [...found.values()];
+  }
+
+  function collectDirectorySamples() {
+    if (!/^\/directory(?:\/|$)/i.test(location.pathname)) return [];
+    const root = document.querySelector("main") || document.body;
+    const channels = collectChannelCards(root);
+    const categories = collectCategoryCards(root);
+    const categoryMatch = location.pathname.match(/^\/directory\/category\/([^/?#]+)/i);
+    if (categoryMatch) {
+      const slug = decodeURIComponent(categoryMatch[1]).toLowerCase();
+      const heading = document.querySelector("h1");
+      const visibleViewers = channels.reduce((sum, item) => sum + (item.viewerCount || 0), 0);
+      categories.push({
+        type: "category",
+        key: slug,
+        name: (heading?.textContent || slug).trim().slice(0, 100),
+        sampleViewerCount: visibleViewers || null,
+        visibleChannelCount: channels.length,
+        capturedAt: Date.now(),
+        sourcePath: location.pathname
+      });
+    }
+    return [...channels, ...categories].slice(0, 100);
+  }
+
+  function sendObservations(samples) {
+    if (!samples.length || !chrome?.runtime?.sendMessage) return;
+    chrome.runtime.sendMessage({ type: "TT_SAVE_OBSERVATIONS", samples }).catch(() => {});
+  }
+
+  function capturePage() {
+    const channelSample = readChannelPage();
+    if (channelSample) sendObservations([channelSample]);
+    const directorySamples = collectDirectorySamples();
+    if (directorySamples.length) sendObservations(directorySamples);
+  }
+
+  function getVideoSnapshot() {
+    const videos = [...document.querySelectorAll("video")].filter(visible);
+    videos.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
+    const video = videos[0];
+    if (!video) return { available: false, message: "На этой странице не найден активный видеоплеер." };
+    let quality = null;
+    try {
+      if (typeof video.getVideoPlaybackQuality === "function") quality = video.getVideoPlaybackQuality();
+    } catch (_) {}
+    const bufferedEnd = video.buffered?.length ? video.buffered.end(video.buffered.length - 1) : video.currentTime;
+    return {
+      available: true,
+      width: video.videoWidth || 0,
+      height: video.videoHeight || 0,
+      currentTime: Number.isFinite(video.currentTime) ? Number(video.currentTime.toFixed(2)) : null,
+      paused: Boolean(video.paused),
+      ended: Boolean(video.ended),
+      readyState: video.readyState,
+      networkState: video.networkState,
+      bufferSeconds: Number.isFinite(bufferedEnd) ? Math.max(0, Number((bufferedEnd - video.currentTime).toFixed(2))) : null,
+      totalFrames: Number.isFinite(quality?.totalVideoFrames) ? quality.totalVideoFrames : null,
+      droppedFrames: Number.isFinite(quality?.droppedVideoFrames) ? quality.droppedVideoFrames : null
+    };
+  }
+
+  function getPageSnapshot() {
+    const channel = readChannelPage();
+    return {
+      ok: true,
+      url: location.href,
+      title: document.title || "",
+      channel,
+      video: getVideoSnapshot(),
+      capturedAt: Date.now()
+    };
+  }
+
+  function closeMultiview() {
+    const current = document.getElementById("tt-multiview");
+    if (current) current.remove();
+  }
+
+  function openMultiview(rawChannels) {
+    const channels = [...new Set((Array.isArray(rawChannels) ? rawChannels : [])
+      .map(normalizeChannel).filter((name) => /^[a-z0-9_]{2,25}$/.test(name)))].slice(0, 4);
+    if (channels.length < 2) return { ok: false, message: "Добавь хотя бы два корректных имени канала." };
+    closeMultiview();
+
+    const overlay = document.createElement("section");
+    overlay.id = "tt-multiview";
+    overlay.className = "tt-multiview";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Twitch Tuner Multiview");
+
+    const bar = document.createElement("header");
+    bar.className = "tt-multiview__bar";
+    const title = document.createElement("div");
+    title.className = "tt-multiview__title";
+    title.textContent = "Twitch Tuner / Multiview";
+    const note = document.createElement("div");
+    note.className = "tt-multiview__note";
+    note.textContent = "Плееры открываются без звука. Включай звук вручную только у нужного окна.";
+    const close = document.createElement("button");
+    close.className = "tt-multiview__close";
+    close.type = "button";
+    close.textContent = "Закрыть";
+    close.addEventListener("click", closeMultiview);
+    bar.append(title, note, close);
+
+    const grid = document.createElement("div");
+    grid.className = "tt-multiview__grid";
+    grid.dataset.count = String(channels.length);
+    const parent = location.hostname;
+    for (const channel of channels) {
+      const card = document.createElement("article");
+      card.className = "tt-multiview__card";
+      const label = document.createElement("div");
+      label.className = "tt-multiview__channel";
+      label.textContent = channel;
+      const frame = document.createElement("iframe");
+      const params = new URLSearchParams({
+        channel,
+        parent,
+        muted: "true",
+        autoplay: "true",
+        controls: "true"
+      });
+      frame.src = "https://player.twitch.tv/?" + params.toString();
+      frame.title = "Трансляция " + channel;
+      frame.allow = "autoplay; fullscreen";
+      frame.allowFullscreen = true;
+      frame.loading = "lazy";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      card.append(label, frame);
+      grid.append(card);
+    }
+
+    overlay.append(bar, grid);
+    document.documentElement.append(overlay);
+    close.focus();
+    return { ok: true, channels };
+  }
+
+  let captureTimer = 0;
+  let directoryObserver = null;
+  function scheduleCapture(delay = 1800) {
+    if (captureTimer) clearTimeout(captureTimer);
+    captureTimer = window.setTimeout(() => {
+      captureTimer = 0;
+      capturePage();
+    }, delay);
+  }
+
+  function observeDirectoryBriefly() {
+    if (!/^\/directory(?:\/|$)/i.test(location.pathname) || directoryObserver || !document.body) return;
+    const root = document.querySelector("main") || document.body;
+    let disconnected = false;
+    const stop = () => {
+      if (disconnected) return;
+      disconnected = true;
+      directoryObserver?.disconnect();
+      directoryObserver = null;
+    };
+    directoryObserver = new MutationObserver(() => scheduleCapture(2200));
+    directoryObserver.observe(root, { childList: true, subtree: true });
+    window.setTimeout(stop, 18000);
+  }
+
+  document.addEventListener("click", (event) => {
+    const anchor = event.target?.closest?.("a[href]");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    if (/^\/(?:directory(?:\/|$)|[a-z0-9_]{2,25}(?:\/|$))/i.test(href)) {
+      scheduleCapture(2400);
+    }
+  }, true);
+  window.addEventListener("popstate", () => scheduleCapture(1600));
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "TT_GET_PAGE_SNAPSHOT") {
+      sendResponse(getPageSnapshot());
+      return false;
+    }
+    if (message?.type === "TT_CAPTURE_PAGE_DATA") {
+      capturePage();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message?.type === "TT_OPEN_MULTIVIEW") {
+      sendResponse(openMultiview(message.channels));
+      return false;
+    }
+    if (message?.type === "TT_CLOSE_MULTIVIEW") {
+      closeMultiview();
+      sendResponse({ ok: true });
+      return false;
+    }
+    return false;
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      scheduleCapture();
+      observeDirectoryBriefly();
+    }, { once: true });
+  } else {
+    scheduleCapture();
+    observeDirectoryBriefly();
+  }
+})();
