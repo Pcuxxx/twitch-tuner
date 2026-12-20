@@ -176,10 +176,10 @@ def main() -> None:
     for marker in ("workspaceBase", "workspaceSaveQueue", 'type: "TT_SAVE_WORKSPACE"'):
         if marker not in workspace_js:
             fail("Рабочая панель должна сохранять изменения через очередь слияния: " + marker)
-    if "mergeWorkspaceSnapshots" not in background_js or "workspaceSaveQueue" not in background_js:
+    if "mergeWorkspaceSnapshots" not in background_js or "workspaceSaveQueue" not in background_js or "enqueueWorkspaceSave" not in background_js:
         fail("Background не содержит слияние изменений нескольких окон рабочей панели")
     background_tests = (ROOT / "tests/background.test.js").read_text(encoding="utf-8")
-    for marker in ("parallel workspace windows merge edits", "parallel workspace removal and channel addition"):
+    for marker in ("parallel workspace windows merge edits", "parallel workspace removal and channel addition", "failed workspace save does not block"):
         if marker not in background_tests:
             fail("Не найдена регрессионная проверка: " + marker)
     for marker in ("normalizeWorkspaceChannels", "normalizeSamples", "normalizePlayerHistory",
