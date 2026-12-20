@@ -76,9 +76,11 @@ function createBackgroundHarness({ failFirstWrite = false } = {}) {
     return new Promise((resolve, reject) => {
       let pending = false;
       let settled = false;
+      let timeout = 0;
       const respond = (value) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeout);
         resolve(value);
       };
       for (const listener of listeners) {
@@ -90,12 +92,12 @@ function createBackgroundHarness({ failFirstWrite = false } = {}) {
         }
       }
       if (!pending && !settled) resolve(undefined);
-      const timeout = setTimeout(() => {
-        if (!settled) reject(new Error("background message timed out"));
+      timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("background message timed out"));
+        }
       }, 1000);
-      Promise.resolve().then(() => {
-        if (settled) clearTimeout(timeout);
-      });
     });
   }
 
