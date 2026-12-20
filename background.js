@@ -90,7 +90,7 @@ chrome.runtime.onStartup.addListener(queueChatRuleSync);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.enabled || changes.hideChat || changes.blockChat) queueChatRuleSync();
-  if (changes.streamsChartsClientId || changes.streamschartsToken || changes.streamsChartsRefreshMinutes) {
+  if (changes.streamsChartsClientId || changes.streamschartsToken || changes.streamsChartsRefreshMinutes || changes.viewerComparisonEnabled) {
     clearExternalMetricCaches();
   }
 });
