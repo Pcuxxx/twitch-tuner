@@ -11,7 +11,7 @@
   const state = {
     enabled: true, initialized: false, channel: "", global: [], channelEmotes: [],
     index: new Map(), cache: { global: null, channels: {}, twitchIds: {} },
-    globalRequest: null, channelRequests: new Map()
+    globalRequest: null, channelRequests: new Map(), retryTimer: 0
   };
 
   function channelName(value) {
@@ -29,6 +29,41 @@
       return Number.isFinite(retryAt) ? Date.now() < retryAt : age < PARTIAL_CACHE_RETRY_MS;
     }
     return age < CACHE_TTL;
+  }
+
+  function schedulePartialCacheRetry() {
+    if (state.retryTimer) window.clearTimeout(state.retryTimer);
+    state.retryTimer = 0;
+    if (!state.enabled) return;
+
+    const channel = currentChannel();
+    const entries = [state.cache.global, channel ? state.cache.channels?.[channel] : null]
+      .filter((entry) => entry?.complete === false);
+    if (!entries.length) return;
+
+    const retryTimes = entries.map((entry) => {
+      const retryAt = Number(entry.retryAt);
+      return Number.isFinite(retryAt) ? retryAt : Number(entry.fetchedAt) + PARTIAL_CACHE_RETRY_MS;
+    }).filter(Number.isFinite);
+    if (!retryTimes.length) return;
+
+    const nextRetryAt = Math.min(...retryTimes);
+    state.retryTimer = window.setTimeout(async () => {
+      state.retryTimer = 0;
+      if (!state.enabled) return;
+
+      const retryChannel = currentChannel();
+      const jobs = [];
+      if (state.cache.global?.complete === false && !cacheIsFresh(state.cache.global)) {
+        jobs.push(loadGlobal());
+      }
+      const channelCache = retryChannel ? state.cache.channels?.[retryChannel] : null;
+      if (channelCache?.complete === false && !cacheIsFresh(channelCache)) {
+        jobs.push(loadChannel(retryChannel));
+      }
+      await Promise.allSettled(jobs);
+      schedulePartialCacheRetry();
+    }, Math.max(250, nextRetryAt - Date.now() + 100));
   }
 
   function api(url, method = "GET", body = "") {
@@ -169,8 +204,18 @@
         await saveCache();
         rebuildIndex();
       } else {
+        const failedAt = Date.now();
+        state.cache.global = {
+          fetchedAt: failedAt,
+          complete: false,
+          retryAt: failedAt + PARTIAL_CACHE_RETRY_MS,
+          emotes: state.global
+        };
+        await saveCache();
+        schedulePartialCacheRetry();
         console.info("Twitch Tuner: глобальные каталоги эмотов временно недоступны.");
       }
+      if (successfulProviders > 0) schedulePartialCacheRetry();
       return state.global;
     })().catch((error)=>{console.warn("Twitch Tuner: каталоги эмотов временно недоступны.",error);return state.global;})
       .finally(()=>{state.globalRequest=null;});
@@ -257,7 +302,18 @@
         Boolean(twitchResult?.sevenAvailable),
         Boolean(twitchResult?.bttvAvailable)
       ];
-      if (!successfulProviders.some(Boolean)) return;
+      if (!successfulProviders.some(Boolean)) {
+        const failedAt = Date.now();
+        state.cache.channels[channel] = {
+          fetchedAt: failedAt,
+          complete: false,
+          retryAt: failedAt + PARTIAL_CACHE_RETRY_MS,
+          emotes: Array.isArray(cached?.emotes) ? cached.emotes : []
+        };
+        await saveCache();
+        schedulePartialCacheRetry();
+        return;
+      }
       const list=[];
       if(ffz.status==="fulfilled") list.push(...ffz.value);
       if(twitchResult) list.push(...twitchResult.seven,...twitchResult.bttv);
@@ -272,6 +328,7 @@
       };
       await saveCache();
       if(state.channel===channel){state.channelEmotes=cleaned;rebuildIndex();}
+      schedulePartialCacheRetry();
     })().catch((error)=>console.warn("Twitch Tuner: набор эмотов канала временно недоступен.",error))
       .finally(()=>state.channelRequests.delete(channel));
     state.channelRequests.set(channel,request);
@@ -353,11 +410,16 @@
     if(!state.enabled)return;
     if(cacheIsFresh(state.cache.global))state.global=readCache(state.cache.global.emotes,"global");
     state.channel="";
-    rebuildIndex();loadGlobal();syncChannel();
+    rebuildIndex();loadGlobal();syncChannel();schedulePartialCacheRetry();
   }
   function setEnabled(enabled){
     state.enabled=Boolean(enabled);
-    if(!state.enabled){rebuildIndex();return;}
+    if(!state.enabled){
+      if(state.retryTimer)window.clearTimeout(state.retryTimer);
+      state.retryTimer=0;
+      rebuildIndex();
+      return;
+    }
     rebuildIndex();
     initialize(true);
   }
