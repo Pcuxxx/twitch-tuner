@@ -170,6 +170,10 @@ def main() -> None:
         if marker not in features_js:
             fail(f"Не найдена реализация Multiview: {marker}")
 
+    features_css = (ROOT / "features.css").read_text(encoding="utf-8")
+    for marker in ("min-width: 400px", "min-height: 300px", "min-height: 672px", 'data-count="2"', "overflow: auto"):
+        if marker not in features_css:
+            fail(f"Multiview не сохраняет минимальный размер плеера: {marker}")
     for script in ("background.js", "content.js", "page-bridge.js", "popup.js", "features.js", "workspace.js"):
         try:
             subprocess.run(
