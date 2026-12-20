@@ -26,6 +26,11 @@
     return String(value || "").trim().replace(/^@/, "").toLowerCase();
   }
 
+  function decodePathSegment(value) {
+    try { return decodeURIComponent(String(value || "")); }
+    catch (_) { return ""; }
+  }
+
   function channelFromPath(pathname = location.pathname) {
     let path = "";
     try {
@@ -184,7 +189,7 @@
     for (const link of links) {
       const match = (link.getAttribute("href") || "").match(/\/directory\/category\/([^/?#]+)/i);
       if (!match) continue;
-      const slug = decodeURIComponent(match[1]).toLowerCase();
+      const slug = decodePathSegment(match[1]).toLowerCase();
       if (!/^[a-z0-9_-]{2,100}$/.test(slug) || found.has(slug)) continue;
       const card = getCardContainer(link);
       const text = (card.innerText || card.textContent || "").replace(/\s+/g, " ").trim();
@@ -211,18 +216,20 @@
     const categories = collectCategoryCards(root);
     const categoryMatch = location.pathname.match(/^\/directory\/category\/([^/?#]+)/i);
     if (categoryMatch) {
-      const slug = decodeURIComponent(categoryMatch[1]).toLowerCase();
-      const heading = document.querySelector("h1");
-      const visibleViewers = channels.reduce((sum, item) => sum + (item.viewerCount || 0), 0);
-      categories.push({
-        type: "category",
-        key: slug,
-        name: (heading?.textContent || slug).trim().slice(0, 100),
-        sampleViewerCount: visibleViewers || null,
-        visibleChannelCount: channels.length,
-        capturedAt: Date.now(),
-        sourcePath: location.pathname
-      });
+      const slug = decodePathSegment(categoryMatch[1]).toLowerCase();
+      if (/^[a-z0-9_-]{2,100}$/.test(slug)) {
+        const heading = document.querySelector("h1");
+        const visibleViewers = channels.reduce((sum, item) => sum + (item.viewerCount || 0), 0);
+        categories.push({
+          type: "category",
+          key: slug,
+          name: (heading?.textContent || slug).trim().slice(0, 100),
+          sampleViewerCount: visibleViewers || null,
+          visibleChannelCount: channels.length,
+          capturedAt: Date.now(),
+          sourcePath: location.pathname
+        });
+      }
     }
     return [...channels, ...categories].slice(0, 100);
   }
