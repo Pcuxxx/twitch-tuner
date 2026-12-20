@@ -27,6 +27,7 @@ RUNTIME_FILES = {
     "workspace.js",
     "workspace.css",
     "emotes.js",
+    "twitch-adblock.js",
     "icons/icon16.png",
     "icons/icon32.png",
     "icons/icon48.png",
