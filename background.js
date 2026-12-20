@@ -355,3 +355,190 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   return false;
 });
+
+
+const WORKSPACE_STORAGE_KEY = "tt_workspace_v1";
+const OBSERVATIONS_STORAGE_KEY = "tt_observations_v1";
+const CHANNEL_STATUS_STORAGE_KEY = "tt_channel_status_v1";
+const OBSERVATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const OBSERVATION_LIMIT = 1200;
+const OBSERVATION_DEDUPE_MS = 5 * 60 * 1000;
+
+function safeChannelName(value) {
+  const name = String(value || "").trim().replace(/^@/, "").toLowerCase();
+  return /^[a-z0-9_]{2,25}$/.test(name) ? name : "";
+}
+
+function sanitizeObservation(raw) {
+  if (!raw || typeof raw !== "object" || !["channel", "category"].includes(raw.type)) return null;
+  const capturedAt = Number(raw.capturedAt);
+  if (!Number.isFinite(capturedAt) || capturedAt < Date.now() - OBSERVATION_RETENTION_MS || capturedAt > Date.now() + 60000) {
+    return null;
+  }
+  const sourcePath = String(raw.sourcePath || "/").slice(0, 180).split("?")[0];
+  if (!sourcePath.startsWith("/")) return null;
+
+  if (raw.type === "channel") {
+    const channel = safeChannelName(raw.channel || raw.key);
+    if (!channel) return null;
+    const viewerCount = raw.viewerCount === null || raw.viewerCount === undefined
+      ? null : Number(raw.viewerCount);
+    return {
+      type: "channel",
+      key: channel,
+      channel,
+      title: String(raw.title || "").slice(0, 180),
+      pageTitle: String(raw.pageTitle || "").slice(0, 180),
+      category: String(raw.category || "").slice(0, 100),
+      viewerCount: Number.isFinite(viewerCount) && viewerCount >= 0 ? Math.min(1_000_000_000, Math.round(viewerCount)) : null,
+      isLive: Boolean(raw.isLive),
+      statusKnown: Boolean(raw.statusKnown),
+      capturedAt,
+      sourcePath
+    };
+  }
+
+  const key = String(raw.key || "").trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,100}$/.test(key)) return null;
+  const sampleViewerCount = raw.sampleViewerCount === null || raw.sampleViewerCount === undefined
+    ? null : Number(raw.sampleViewerCount);
+  const visibleChannelCount = raw.visibleChannelCount === null || raw.visibleChannelCount === undefined
+    ? null : Number(raw.visibleChannelCount);
+  return {
+    type: "category",
+    key,
+    name: String(raw.name || key).slice(0, 100),
+    sampleViewerCount: Number.isFinite(sampleViewerCount) && sampleViewerCount >= 0
+      ? Math.min(1_000_000_000, Math.round(sampleViewerCount)) : null,
+    visibleChannelCount: Number.isFinite(visibleChannelCount) && visibleChannelCount >= 0
+      ? Math.min(500, Math.round(visibleChannelCount)) : null,
+    capturedAt,
+    sourcePath
+  };
+}
+
+async function saveWorkspaceObservations(rawSamples) {
+  if (!Array.isArray(rawSamples)) return { ok: false, saved: 0 };
+  const clean = rawSamples.slice(0, 100).map(sanitizeObservation).filter(Boolean);
+  if (!clean.length) return { ok: true, saved: 0 };
+
+  const stored = await chrome.storage.local.get([
+    OBSERVATIONS_STORAGE_KEY,
+    WORKSPACE_STORAGE_KEY,
+    CHANNEL_STATUS_STORAGE_KEY
+  ]);
+  let samples = Array.isArray(stored[OBSERVATIONS_STORAGE_KEY])
+    ? stored[OBSERVATIONS_STORAGE_KEY].filter((item) =>
+      item && Number.isFinite(item.capturedAt) && item.capturedAt >= Date.now() - OBSERVATION_RETENTION_MS
+    ) : [];
+  const workspace = stored[WORKSPACE_STORAGE_KEY] && typeof stored[WORKSPACE_STORAGE_KEY] === "object"
+    ? stored[WORKSPACE_STORAGE_KEY] : { channels: [], notificationsEnabled: true };
+  const savedChannels = Array.isArray(workspace.channels) ? workspace.channels : [];
+  const statuses = stored[CHANNEL_STATUS_STORAGE_KEY] && typeof stored[CHANNEL_STATUS_STORAGE_KEY] === "object"
+    ? stored[CHANNEL_STATUS_STORAGE_KEY] : {};
+
+  for (const observation of clean) {
+    const duplicateIndex = samples.findLastIndex((item) =>
+      item.type === observation.type &&
+      item.key === observation.key &&
+      item.sourcePath === observation.sourcePath &&
+      Math.abs(observation.capturedAt - item.capturedAt) <= OBSERVATION_DEDUPE_MS
+    );
+    if (duplicateIndex >= 0) samples[duplicateIndex] = observation;
+    else samples.push(observation);
+
+    if (observation.type !== "channel" || !observation.statusKnown) continue;
+    const previous = statuses[observation.channel] || null;
+    const isTransitionToLive = Boolean(previous && previous.isLive === false && observation.isLive === true);
+    const saved = savedChannels.find((item) => safeChannelName(item?.name) === observation.channel);
+    const notificationsAllowed = Boolean(saved && saved.notify !== false && workspace.notificationsEnabled !== false);
+
+    const sendChannelNotification = async (kind, title, message) => {
+      if (!notificationsAllowed || !chrome.notifications?.create) return;
+      try {
+        await chrome.notifications.create("tt-" + kind + "-" + observation.channel, {
+          type: "basic",
+          iconUrl: "icons/icon128.png",
+          title,
+          message,
+          contextMessage: observation.title || "Twitch Tuner"
+        });
+      } catch (_) {
+        // Browser-level notification failures must not break data collection.
+      }
+    };
+
+    const nextStatus = {
+      ...(previous || {}),
+      isLive: observation.isLive,
+      viewerCount: observation.viewerCount,
+      category: observation.category || (previous?.category || ""),
+      updatedAt: observation.capturedAt
+    };
+
+    if (notificationsAllowed && isTransitionToLive) {
+      await sendChannelNotification("live", "Канал вышел в эфир", observation.channel + " начал трансляцию в Twitch.");
+    } else if (notificationsAllowed && observation.isLive && previous?.isLive === true) {
+      if (previous.category && observation.category && previous.category !== observation.category) {
+        await sendChannelNotification("category", "Стример сменил категорию",
+          observation.channel + ": " + previous.category + " → " + observation.category);
+      }
+
+      const oldViewers = Number(previous.viewerCount);
+      const newViewers = Number(observation.viewerCount);
+      const delta = newViewers - oldViewers;
+      const growthPercent = oldViewers > 0 ? delta / oldViewers : 0;
+      const growthCooldownPassed = !previous.growthNotifiedAt ||
+        observation.capturedAt - previous.growthNotifiedAt >= 6 * 60 * 60 * 1000;
+      if (Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
+          oldViewers > 0 && delta >= 100 && growthPercent >= 0.3 && growthCooldownPassed) {
+        await sendChannelNotification("growth", "Аудитория заметно выросла",
+          observation.channel + ": +" + Math.round(growthPercent * 100) + "% (+" + delta.toLocaleString("ru-RU") + " зрителей).");
+        nextStatus.growthNotifiedAt = observation.capturedAt;
+      }
+
+      const threshold = Math.round(Number(saved?.viewerThreshold) || 0);
+      const thresholdAlreadyNotified = previous.thresholdNotifiedFor === threshold &&
+        observation.capturedAt - (previous.thresholdNotifiedAt || 0) < 6 * 60 * 60 * 1000;
+      if (threshold > 0 && Number.isFinite(oldViewers) && Number.isFinite(newViewers) &&
+          oldViewers < threshold && newViewers >= threshold && !thresholdAlreadyNotified) {
+        await sendChannelNotification("threshold", "Канал достиг заданной аудитории",
+          observation.channel + " достиг " + threshold.toLocaleString("ru-RU") + " зрителей.");
+        nextStatus.thresholdNotifiedFor = threshold;
+        nextStatus.thresholdNotifiedAt = observation.capturedAt;
+      }
+    }
+
+    statuses[observation.channel] = nextStatus;
+    if (saved) saved.lastStatus = observation.isLive ? "live" : "offline";
+  }
+
+  const statusEntries = Object.entries(statuses).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 300);
+  const compactStatuses = Object.fromEntries(statusEntries);
+  samples.sort((a, b) => a.capturedAt - b.capturedAt);
+  samples = samples.slice(-OBSERVATION_LIMIT);
+  await chrome.storage.local.set({
+    [OBSERVATIONS_STORAGE_KEY]: samples,
+    [CHANNEL_STATUS_STORAGE_KEY]: compactStatuses,
+    [WORKSPACE_STORAGE_KEY]: workspace
+  });
+  return { ok: true, saved: clean.length, total: samples.length };
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "TT_SAVE_OBSERVATIONS") return false;
+  saveWorkspaceObservations(message.samples)
+    .then(sendResponse)
+    .catch((error) => {
+      console.warn("Twitch Tuner: не удалось сохранить локальные наблюдения.", error);
+      sendResponse({ ok: false, saved: 0 });
+    });
+  return true;
+});
+
+if (chrome.notifications?.onClicked) {
+  chrome.notifications.onClicked.addListener((notificationId) => {
+    const match = String(notificationId).match(/^tt-(?:live|growth|category|threshold)-([a-z0-9_]{2,25})$/);
+    if (match) chrome.tabs.create({ url: "https://www.twitch.tv/" + match[1] });
+  });
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twitch Tuner · Рабочая панель</title>
+  <link rel="stylesheet" href="workspace.css">
+</head>
+<body>
+  <main class="workspace">
+    <header class="masthead">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="">
+        <div><p class="overline">TWITCH TUNER / WORKSPACE</p><h1>Рабочая панель</h1><p class="subline">Поиск каналов, несколько трансляций и личные заметки</p></div>
+      </div>
+      <div class="header-actions">
+        <span class="local-badge"><i></i> Данные хранятся в браузере</span>
+        <button class="button button-quiet" id="refreshData" type="button">Обновить данные</button>
+      </div>
+    </header>
+
+    <nav class="navigation" aria-label="Разделы рабочей панели">
+      <button class="nav-button active" data-panel="radar" type="button">Радар</button>
+      <button class="nav-button" data-panel="multiview" type="button">Multiview</button>
+      <button class="nav-button" data-panel="channels" type="button">Мои каналы</button>
+      <button class="nav-button" data-panel="analytics" type="button">Аналитика</button>
+      <button class="nav-button" data-panel="player" type="button">Плеер и профиль</button>
+    </nav>
+
+    <section class="view active" id="panel-radar">
+      <div class="page-heading">
+        <div><p class="overline">DISCOVERY</p><h2>Радар трансляций</h2><p>Каналы, которые Twitch показал в открытых каталогах. Чем больше наблюдений, тем полезнее сравнение.</p></div>
+        <span class="count-pill" id="radarCount">0 каналов</span>
+      </div>
+      <div class="notice"><b>Как это работает</b><span>Радар не сканирует весь Twitch. Он собирает данные с открытых тобой страниц каталога и сравнивает повторные замеры. Пока история короткая, рост не рассчитывается.</span></div>
+      <div class="toolbar">
+        <label class="search-box"><span>Поиск</span><input id="radarSearch" type="search" placeholder="Название канала"></label>
+        <label class="select-box"><span>Сортировка</span><select id="radarSort"><option value="viewers">Больше зрителей</option><option value="growth">Быстрее растут</option><option value="small">Мало зрителей</option><option value="recent">Недавно замечены</option></select></label>
+      </div>
+      <div class="card-list" id="radarList"></div>
+      <p class="empty-state" id="radarEmpty" hidden>Пока нет данных. Открой Twitch → «Обзор» или страницу категории. Радар соберёт видимые карточки автоматически.</p>
+    </section>
+
+    <section class="view" id="panel-multiview" hidden>
+      <div class="page-heading"><div><p class="overline">MULTIVIEW</p><h2>Несколько трансляций в одном окне</h2><p>Открой от двух до четырёх каналов в общей сетке поверх страницы Twitch.</p></div></div>
+      <div class="split-layout">
+        <div class="surface">
+          <label class="field-label" for="multiviewChannels">Имена каналов</label>
+          <textarea id="multiviewChannels" rows="5" spellcheck="false" placeholder="канал_один&#10;канал_два&#10;канал_три"></textarea>
+          <div class="button-row"><button class="button button-primary" id="launchMultiview" type="button">Открыть Multiview</button><button class="button button-quiet" id="saveMultiview" type="button">Сохранить список</button></div>
+          <p class="inline-status" id="multiviewStatus" aria-live="polite">Нужна открытая вкладка Twitch. Плееры запускаются без звука.</p>
+        </div>
+        <aside class="surface side-note"><h3>Как устроено</h3><ul><li>От 2 до 4 официальных Twitch-плееров.</li><li>Каждый плеер загружается отдельно.</li><li>Звук выключен при запуске, чтобы каналы не перекрикивали друг друга.</li><li>Качество и воспроизведение регулируются в самом плеере.</li></ul><p>Ограничения Twitch на встраивание, рекламу и доступность канала действуют и здесь.</p></aside>
+      </div>
+    </section>
+
+    <section class="view" id="panel-channels" hidden>
+      <div class="page-heading"><div><p class="overline">YOUR LIST</p><h2>Мои каналы</h2><p>Список каналов, заметки и уведомления. Всё остаётся на этом устройстве.</p></div><span class="count-pill" id="savedCount">0 сохранено</span></div>
+      <div class="surface add-channel">
+        <label class="field-label" for="newChannel">Добавить канал</label>
+        <div class="input-row"><input id="newChannel" type="text" maxlength="25" placeholder="Имя канала" autocomplete="off"><button class="button button-primary" id="addChannel" type="button">Добавить</button></div>
+        <label class="check-line"><input id="notificationsEnabled" type="checkbox"><span>Включить уведомления о начале эфира</span></label>
+        <p class="inline-status">Уведомление сработает, когда открытая вкладка Twitch обнаружит переход сохранённого канала в эфир. Фонового опроса нет.</p>
+      </div>
+      <div class="card-list" id="savedChannels"></div>
+      <p class="empty-state" id="channelsEmpty" hidden>Список пока пуст. Добавь несколько каналов, за которыми хочешь следить.</p>
+    </section>
+
+    <section class="view" id="panel-analytics" hidden>
+      <div class="page-heading"><div><p class="overline">MARKET INTELLIGENCE</p><h2>Аналитика категорий</h2><p>Сводка по категориям и видимым каналам, собранная во время просмотра каталога Twitch.</p></div><span class="count-pill" id="sampleCount">0 замеров</span></div>
+      <div class="notice"><b>Важно</b><span>Это не полная статистика Twitch. Значения показывают только те карточки и цифры, которые были видны браузеру в момент замера.</span></div>
+      <div class="card-list" id="categoryList"></div>
+      <p class="empty-state" id="analyticsEmpty" hidden>Нет замеров категорий. Открой Twitch → «Обзор» или конкретную категорию, чтобы собрать первые данные.</p>
+    </section>
+
+    <section class="view" id="panel-player" hidden>
+      <div class="page-heading"><div><p class="overline">CHANNEL & PLAYER</p><h2>Профиль канала и состояние видео</h2><p>Сведения о текущей странице Twitch и показатели активного видеоплеера.</p></div><button class="button button-quiet" id="readPlayer" type="button">Снять замер</button></div>
+      <div class="profile-card" id="channelProfile"><div class="profile-empty">Нажми «Снять замер» на открытой вкладке Twitch.</div></div>
+      <div class="subheading"><h3>Техническое состояние</h3><span class="muted" id="playerCapturedAt">Нет замера</span></div>
+      <div class="metric-grid" id="playerMetrics">
+        <article class="metric"><span>Разрешение</span><b>—</b></article>
+        <article class="metric"><span>Пропущенные кадры</span><b>—</b></article>
+        <article class="metric"><span>Буфер</span><b>—</b></article>
+        <article class="metric"><span>Воспроизведение</span><b>—</b></article>
+      </div>
+      <p class="inline-status" id="playerStatus">Показатели читаются из активного видеоплеера. Никакие настройки Twitch не меняются.</p>
+      <div class="subheading"><h3>История замеров плеера</h3></div>
+      <div class="card-list" id="playerHistory"></div>
+      <p class="empty-state" id="playerHistoryEmpty" hidden>Замеров пока нет. Нажми «Снять замер».</p>
+      <div class="subheading"><h3>История канала</h3></div>
+      <div class="card-list" id="channelHistory"></div>
+      <p class="empty-state" id="historyEmpty" hidden>Для этого канала пока нет сохранённых замеров.</p>
+    </section>
+
+    <footer class="footer"><span id="workspaceStatus">Готово</span><span>Версия <b id="workspaceVersion">—</b></span></footer>
+  </main>
+  <script src="workspace.js"></script>
+</body>
+</html>

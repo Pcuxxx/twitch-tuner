@@ -403,3 +403,20 @@ button:disabled { opacity: .45; cursor: wait; }
 }
 .api-key-input::placeholder { color: #777b86; }
 .api-key-input:focus { border-color: #8d78b0; }
+
+
+.workspace-launch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 11px 0 2px;
+  padding: 10px 11px;
+  background: #1b1921;
+  border: 1px solid #393341;
+  border-radius: 6px;
+}
+.workspace-launch-copy { display: grid; gap: 2px; min-width: 0; }
+.workspace-launch-copy b { color: var(--text); font-size: 12px; }
+.workspace-launch-copy small { color: var(--muted); font-size: 10px; }
+.workspace-launch .primary-button { flex: 0 0 auto; padding: 7px 11px; }

@@ -742,6 +742,18 @@ function bindUiEvents() {
   const currentVersion = chrome.runtime.getManifest().version;
   $("extensionVersion").textContent = `v${currentVersion}`;
   setUpdateStatus("Установлена версия v" + currentVersion);
+  $("openWorkspace").addEventListener("click", async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const suffix = tab?.id && /^https:\/\/(www\.|m\.)?twitch\.tv\//i.test(tab.url || "")
+        ? "?tabId=" + encodeURIComponent(tab.id) : "";
+      await chrome.tabs.create({ url: chrome.runtime.getURL("workspace.html") + suffix });
+      window.close();
+    } catch (error) {
+      console.error("Twitch Tuner: не удалось открыть рабочую панель.", error);
+      $("pageStatus").textContent = "Не удалось открыть рабочую панель";
+    }
+  });
   $("checkUpdates").addEventListener("click", checkForUpdates);
   $("downloadUpdate").addEventListener("click", openAvailableUpdate);
   CHECKBOX_IDS.forEach((id) => $(id).addEventListener("change", () => queueSave()));
