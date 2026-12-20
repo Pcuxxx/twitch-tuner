@@ -46,7 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
-        "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js",
+        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -173,6 +173,15 @@ def main() -> None:
     workspace_missing = sorted(workspace_referenced - set(workspace_ids))
     if workspace_missing:
         fail(f"workspace.js обращается к отсутствующим ID: {', '.join(workspace_missing)}")
+    for marker in ("workspaceBase", "workspaceSaveQueue", 'type: "TT_SAVE_WORKSPACE"'):
+        if marker not in workspace_js:
+            fail("Рабочая панель должна сохранять изменения через очередь слияния: " + marker)
+    if "mergeWorkspaceSnapshots" not in background_js or "workspaceSaveQueue" not in background_js:
+        fail("Background не содержит слияние изменений нескольких окон рабочей панели")
+    background_tests = (ROOT / "tests/background.test.js").read_text(encoding="utf-8")
+    for marker in ("parallel workspace windows merge edits", "parallel workspace removal and channel addition"):
+        if marker not in background_tests:
+            fail("Не найдена регрессионная проверка: " + marker)
     for marker in ("normalizeWorkspaceChannels", "normalizeSamples", "normalizePlayerHistory",
                    "normalizeChannelStatuses", "handleStorageChanges",
                    "chrome.storage.onChanged.addListener(handleStorageChanges)",
