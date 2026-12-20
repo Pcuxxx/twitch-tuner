@@ -212,7 +212,7 @@
       link.href = "https://www.twitch.tv/" + encodeURIComponent(channel.name);
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      const status = state.channelStatuses[channel.name];
+      const status = state.channelStatuses[normalizeChannel(channel.name)];
       const statusLabel = status && status.updatedAt
         ? status.isLive ? "Последний статус: эфир" : "Последний статус: не в эфире"
         : channel.group ? "Группа: " + channel.group : "Личный список";
