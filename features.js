@@ -18,8 +18,11 @@
     '[data-a-target="chat-scroller"]',
     '[data-test-selector="chat-scrollable-area__message-container"]',
     '.chat-scrollable-area__message-container',
+    '[role="log"]',
     '#live-page-chat',
     '.chat-shell',
+    'aside[aria-label*="Chat"]',
+    'aside[aria-label*="Чат"]',
     '.video-player',
     '[data-a-target="video-player"]'
   ].join(",");
