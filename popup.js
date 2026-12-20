@@ -40,6 +40,8 @@ let lastSavedSettings = { ...DEFAULTS };
 
 // The popup exists only while it is open. Polling here cannot keep running in the background.
 const PLAYER_REFRESH_INTERVAL_MS = 3000;
+const HOME_REFRESH_INTERVAL_MS = 6000;
+let activePopupTab = "home";
 let playerRefreshTimer = 0;
 let playerRefreshInFlight = false;
 let currentPageIsTwitch = false;
@@ -47,7 +49,7 @@ let playerPopupClosing = false;
 
 const SETTINGS_BACKUP_FORMAT = "twitch-tuner-settings";
 const SETTINGS_BACKUP_SCHEMA = 1;
-const ALLOWED_QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "720p60", "480p"]);
+const ALLOWED_QUALITY_MODES = new Set(["auto", "source", "2160p", "1440p", "1080p60", "1080p", "720p60", "720p", "540p", "480p", "360p", "240p", "160p"]);
 
 function setTransferStatus(message, isError = false) {
   $("transferStatus").textContent = message;
@@ -262,6 +264,7 @@ function queueSave({ delayed = false } = {}) {
 }
 
 function setTab(name) {
+  activePopupTab = name;
   document.querySelectorAll("[data-tab]").forEach((button) => {
     const active = button.dataset.tab === name;
     button.classList.toggle("active", active);
@@ -272,8 +275,13 @@ function setTab(name) {
     panel.classList.toggle("active", active);
     panel.hidden = !active;
   });
-  if (name === "video") refreshDiagnostics();
+  if (name === "video") {
+    refreshDiagnostics();
+    refreshAvailableQualities();
+  }
   if (name === "chat") checkChat();
+  if (name === "home" || name === "video") startPlayerPolling();
+  else stopPlayerPolling();
 }
 
 async function applyPreset(name) {
@@ -342,6 +350,10 @@ function formatPlayerUpdateTime() {
   return new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+function getPlayerPollingInterval() {
+  return activePopupTab === "video" ? PLAYER_REFRESH_INTERVAL_MS : HOME_REFRESH_INTERVAL_MS;
+}
+
 function updateMetrics(data) {
   const resolution = data.width && data.height ? `${data.width}×${data.height}` : "—";
   const fps = Number.isFinite(data.fps) ? `${data.fps}` : "—";
@@ -365,7 +377,7 @@ function updateMetrics(data) {
   $("homeFPS").textContent = Number.isFinite(data.fps) ? `Оценка ${data.fps} FPS` : "Оценка FPS появится после замера";
   $("playerStateBadge").textContent = translatePlayerState(state);
   $("playerStateBadge").dataset.state = state;
-  $("playerUpdatedAt").textContent = `Обновлено в ${formatPlayerUpdateTime()} · автораз в 3 с`;
+  $("playerUpdatedAt").textContent = `Обновлено в ${formatPlayerUpdateTime()} · автораз в ${getPlayerPollingInterval() / 1000} с`;
 }
 
 function clearPlayerMetrics(message = "Открой активную трансляцию Twitch.") {
@@ -422,11 +434,11 @@ function stopPlayerPolling({ terminal = false } = {}) {
 
 function schedulePlayerPolling() {
   stopPlayerPolling();
-  if (playerPopupClosing || !currentPageIsTwitch || document.visibilityState !== "visible") return;
+  if (playerPopupClosing || !currentPageIsTwitch || document.visibilityState !== "visible" || !["home", "video"].includes(activePopupTab)) return;
   playerRefreshTimer = window.setTimeout(async () => {
     await refreshDiagnostics({ silent: true });
     schedulePlayerPolling();
-  }, PLAYER_REFRESH_INTERVAL_MS);
+  }, getPlayerPollingInterval());
 }
 
 function startPlayerPolling() {
@@ -483,13 +495,70 @@ async function runNetworkTest() {
   }
 }
 
+async function refreshAvailableQualities() {
+  const select = $("quality");
+  const previous = select.value || lastSavedSettings.quality || "auto";
+  try {
+    const snapshot = await sendToCurrentPage("TT_GET_QUALITIES");
+    if (!snapshot?.ok || !Array.isArray(snapshot.qualities) || !snapshot.qualities.length) {
+      $("qualityHelp").textContent = snapshot?.message || "Список качества пока недоступен. Убедись, что видео уже запущено.";
+      return;
+    }
+
+    const options = [{ value: "auto", label: "Авто · выбирает Twitch" }];
+    const availableValues = new Set(["auto"]);
+    const sorted = [...snapshot.qualities].sort((a, b) =>
+      (Number(b.height) || 0) - (Number(a.height) || 0) ||
+      (Number(b.framerate) || 0) - (Number(a.framerate) || 0)
+    );
+
+    for (const quality of sorted) {
+      const height = Number(quality.height) || 0;
+      const fps = Number(quality.framerate) || 30;
+      let value = "";
+      if (quality.isSource || String(quality.group || "").toLowerCase() === "chunked") value = "source";
+      else if (height > 0) value = `${height}p${fps >= 50 ? "60" : ""}`;
+      if (!value || availableValues.has(value)) continue;
+      availableValues.add(value);
+      const label = quality.name || `${height}p${fps >= 50 ? "60" : ""}`;
+      options.push({ value, label });
+    }
+
+    select.replaceChildren(...options.map(({ value, label }) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+
+    let nextValue = availableValues.has(previous) ? previous : "auto";
+    if (!availableValues.has(previous) && snapshot.current) {
+      const currentHeight = Number(snapshot.current.height) || 0;
+      const currentMode = snapshot.current.isSource
+        ? "source"
+        : currentHeight
+          ? `${currentHeight}p${Number(snapshot.current.framerate) >= 50 ? "60" : ""}`
+          : "auto";
+      if (availableValues.has(currentMode)) nextValue = currentMode;
+    }
+    select.value = nextValue;
+    $("qualityHelp").textContent = `Найдено вариантов: ${options.length - 1}. Качество меняется напрямую через контроллер плеера, без открытия меню Twitch.`;
+  } catch (_) {
+    $("qualityHelp").textContent = "Не удалось получить список качества. Видео должно быть запущено, а плеер Twitch полностью загружен.";
+  }
+}
+
 async function applyQuality() {
   const button = $("applyQuality");
   button.disabled = true;
-  $("qualityHelp").textContent = "Передаю команду текущему плееру…";
+  $("qualityHelp").textContent = "Передаю команду непосредственно плееру…";
   try {
     const response = await sendToCurrentPage("TT_APPLY_QUALITY", { mode: $("quality").value });
     $("qualityHelp").textContent = response?.message || "Плеер не подтвердил смену качества.";
+    if (response?.ok && response.selected?.name) {
+      const selectedLabel = response.selected.name;
+      $("qualityHelp").textContent = response.message || `Выбрано: ${selectedLabel}.`;
+    }
   } catch (_) {
     $("qualityHelp").textContent = "Не удалось связаться с плеером. Обнови вкладку Twitch и повтори.";
   } finally {
@@ -588,9 +657,12 @@ async function init() {
     const isTwitch = /^https:\/\/(www\.|m\.)?twitch\.tv\//i.test(tab?.url || "");
     currentPageIsTwitch = isTwitch;
     $("pageStatus").textContent = isTwitch
-      ? "Twitch обнаружен · автообновление каждые 3 с"
+      ? "Twitch обнаружен · обзор раз в 6 с"
       : "Открой трансляцию Twitch для диагностики";
-    if (isTwitch) startPlayerPolling();
+    if (isTwitch) {
+      startPlayerPolling();
+      refreshAvailableQualities();
+    }
   } catch (error) {
     console.warn("Twitch Tuner: не удалось определить активную вкладку.", error);
     $("pageStatus").textContent = "Не удалось определить активную вкладку";
