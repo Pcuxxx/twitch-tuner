@@ -23,7 +23,6 @@
       <button class="nav-button active" data-panel="radar" type="button">Радар</button>
       <button class="nav-button" data-panel="multiview" type="button">Multiview</button>
       <button class="nav-button" data-panel="channels" type="button">Мои каналы</button>
-      <button class="nav-button" data-panel="emotes" type="button">Эмоуты</button>
       <button class="nav-button" data-panel="analytics" type="button">Аналитика</button>
       <button class="nav-button" data-panel="player" type="button">Плеер и профиль</button>
     </nav>
@@ -94,56 +93,8 @@
     </section>
 
 
-    <section class="view" id="panel-emotes" hidden>
-      <div class="page-heading emote-page-heading">
-        <div>
-          <p class="overline">EMOTE LAB / 7TV · BTTV · FFZ</p>
-          <h2>Библиотека эмотов</h2>
-          <p>Глобальные и канальные наборы. Анимированные варианты показываются прямо в карточках.</p>
-        </div>
-        <button class="button button-quiet" id="refreshEmotes" type="button">Обновить каталоги</button>
-      </div>
-      <div class="emote-channel-bar">
-        <div class="emote-channel-copy">
-          <b>Смайлы канала</b>
-          <span>Введи логин Twitch или используй канал, который открыт в соседней вкладке.</span>
-        </div>
-        <div class="emote-channel-controls">
-          <input id="emoteChannel" type="text" maxlength="25" placeholder="логин канала" autocomplete="off" spellcheck="false">
-          <button class="button button-primary" id="loadChannelEmotes" type="button">Загрузить набор</button>
-        </div>
-      </div>
-      <div class="emote-toolbar">
-        <label class="emote-search">
-          <span>Поиск по названию</span>
-          <input id="emoteSearch" type="search" placeholder="Например, monkaS, KEKW, pepe…" autocomplete="off">
-        </label>
-        <span class="emote-count"><b id="emoteCount">0</b> найдено</span>
-      </div>
-      <div class="emote-filter-row">
-        <div class="emote-filter-group" role="group" aria-label="Источник эмотов">
-          <button class="emote-filter active" type="button" data-provider="all" aria-pressed="true">Все источники</button>
-          <button class="emote-filter" type="button" data-provider="7tv" aria-pressed="false">7TV</button>
-          <button class="emote-filter" type="button" data-provider="bttv" aria-pressed="false">BetterTTV</button>
-          <button class="emote-filter" type="button" data-provider="ffz" aria-pressed="false">FrankerFaceZ</button>
-        </div>
-        <div class="emote-filter-group emote-scope-group" role="group" aria-label="Набор эмотов">
-          <button class="emote-filter active" type="button" data-scope="all" aria-pressed="true">Все</button>
-          <button class="emote-filter" type="button" data-scope="global" aria-pressed="false">Глобальные</button>
-          <button class="emote-filter" type="button" data-scope="channel" aria-pressed="false">Канал</button>
-          <button class="emote-filter" type="button" data-scope="favorites" aria-pressed="false">Избранное</button>
-        </div>
-      </div>
-      <div class="emote-status" id="emoteStatus" data-state="loading" role="status" aria-live="polite">Каталог ещё не загружен.</div>
-      <div class="emote-summary" id="emoteSummary">Здесь появится количество смайлов по источникам.</div>
-      <div class="emote-grid" id="emoteGrid"></div>
-      <p class="empty-state" id="emoteEmpty" hidden>Каталог пуст.</p>
-      <p class="emote-footnote">Каталоги принадлежат 7TV, BetterTTV и FrankerFaceZ. Эмоты загружаются напрямую с их серверов; избранное и кеш остаются в браузере.</p>
-    </section>
-
     <footer class="footer"><span id="workspaceStatus">Готово</span><span>Версия <b id="workspaceVersion">—</b></span></footer>
   </main>
-  <script src="emotes.js"></script>
   <script src="workspace.js"></script>
 </body>
 </html>
