@@ -1,0 +1,48 @@
+name: Publish Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish ZIP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate project
+        run: python scripts/check.py
+      - name: Build release ZIP
+        run: python scripts/package.py
+      - name: Read extension version
+        id: version
+        shell: bash
+        run: |
+          VERSION="$(python -c 'import json; print(json.load(open("manifest.json", encoding="utf-8"))["version"])')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Twitch Tuner v${{ steps.version.outputs.version }}
+          target_commitish: main
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/Twitch-Tuner-v${{ steps.version.outputs.version }}.zip
+            dist/SHA256SUMS.txt

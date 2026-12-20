@@ -75,4 +75,120 @@ html.tt-reduce-animations *::after {
 #tt-chat-paused-placeholder .tt-chat-paused-enable {
   min-height: 34px !important;
   padding: 7px 15px !important;
-  b
+  border: 1px solid #9a75bd !important;
+  border-radius: 7px !important;
+  background: linear-gradient(110deg, #6d4a91, #51366f) !important;
+  color: #fff !important;
+  cursor: pointer !important;
+  font: 650 11px/1.2 "Segoe UI", Inter, system-ui, sans-serif !important;
+  transition: filter .14s ease, transform .14s ease !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-enable:hover:not(:disabled) {
+  filter: brightness(1.12) !important;
+  transform: translateY(-1px) !important;
+}
+#tt-chat-paused-placeholder .tt-chat-paused-enable:disabled {
+  opacity: .6 !important;
+  cursor: wait !important;
+}
+
+html.tt-hide-sidebar [data-a-target="side-nav"],
+html.tt-hide-sidebar [data-a-target="side-nav-bar"],
+html.tt-hide-sidebar nav[aria-label="Side Navigation"],
+html.tt-hide-sidebar .side-nav {
+  display: none !important;
+}
+
+html.tt-hide-recommendations [data-a-target="recommended-channels"],
+html.tt-hide-recommendations [data-a-target="recommended-live-channels"],
+html.tt-hide-recommendations [data-a-target="home-recommendations"],
+html.tt-hide-recommendations section[aria-label*="Recommended For You"],
+html.tt-hide-recommendations section[aria-label*="Recommended Channels"],
+html.tt-hide-recommendations section[aria-label*="Рекомендовано для вас"],
+html.tt-hide-recommendations section[aria-label*="Рекомендуемые каналы"] {
+  display: none !important;
+}
+
+html.tt-hide-categories [data-a-target="category-card"],
+html.tt-hide-categories [data-a-target="directory-category-card"],
+html.tt-hide-categories article:has(a[href^="/directory/category/"]),
+html.tt-hide-categories li:has(a[href^="/directory/category/"]) {
+  display: none !important;
+}
+
+/* Chat visual controls. Font size is a single root variable; no per-message JS. */
+html.tt-chat-compact [data-a-target="chat-line-message"],
+html.tt-chat-compact [data-test-selector="chat-line-message"] {
+  padding-block: 1px !important;
+  margin-block: 0 !important;
+  min-height: 0 !important;
+}
+
+html.tt-chat-compact [data-a-target="chat-line-message"] p,
+html.tt-chat-compact [data-a-target="chat-line-message"] span,
+html.tt-chat-compact [data-test-selector="chat-line-message"] p,
+html.tt-chat-compact [data-test-selector="chat-line-message"] span {
+  line-height: 1.28 !important;
+}
+
+html[style*="--tt-chat-font-size"] [data-a-target="chat-message-text"],
+html[style*="--tt-chat-font-size"] [data-a-target="chat-message-username"],
+html[style*="--tt-chat-font-size"] [data-test-selector="chat-message-text"],
+html[style*="--tt-chat-font-size"] [data-test-selector="chat-message-username"] {
+  font-size: var(--tt-chat-font-size) !important;
+}
+
+html.tt-chat-hide-badges [data-a-target="chat-badge"],
+html.tt-chat-hide-badges [data-test-selector="chat-badge"] {
+  display: none !important;
+}
+
+html.tt-chat-hide-avatars [data-a-target="chat-avatar"],
+html.tt-chat-hide-avatars [data-test-selector="chat-avatar"],
+html.tt-chat-hide-avatars .chat-line__avatar {
+  display: none !important;
+}
+
+html.tt-chat-filter-active .tt-chat-filtered { display: none !important; }
+html.tt-chat-filter-active .tt-chat-highlighted {
+  background: color-mix(in srgb, #a477df 13%, transparent) !important;
+  border-radius: 3px !important;
+}
+
+/* Recovery UI appears only after a confirmed prolonged stall. */
+#tt-recovery-notice {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  right: 20px !important;
+  bottom: 20px !important;
+  width: min(390px, calc(100vw - 40px)) !important;
+  padding: 14px !important;
+  border: 1px solid #6f5590 !important;
+  border-radius: 10px !important;
+  background: #17131f !important;
+  color: #f4effb !important;
+  box-shadow: 0 12px 40px #0009 !important;
+  font: 13px/1.45 "Segoe UI", Inter, system-ui, sans-serif !important;
+}
+#tt-recovery-notice .tt-recovery-title { display: block !important; color: #f4effb !important; font-size: 13px !important; font-weight: 700 !important; }
+#tt-recovery-notice .tt-recovery-detail { margin: 6px 0 11px !important; color: #c0b7ca !important; font-size: 11px !important; }
+#tt-recovery-notice .tt-recovery-actions { display: flex !important; flex-wrap: wrap !important; gap: 7px !important; }
+#tt-recovery-notice button { min-height: 31px !important; padding: 6px 10px !important; border: 1px solid #786092 !important; border-radius: 6px !important; background: #2a2036 !important; color: #f4eaff !important; cursor: pointer !important; font: 600 10px/1.2 "Segoe UI", Inter, system-ui, sans-serif !important; }
+#tt-recovery-notice .tt-recovery-primary { border-color: #9a72c2 !important; background: #684493 !important; }
+#tt-recovery-notice button:hover { filter: brightness(1.12) !important; }
+
+
+#tt-quality-notice {
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  right: 20px !important;
+  bottom: 20px !important;
+  max-width: min(390px, calc(100vw - 40px)) !important;
+  padding: 10px 13px !important;
+  border: 1px solid #6f5590 !important;
+  border-radius: 9px !important;
+  background: #211a2b !important;
+  color: #eee3fb !important;
+  box-shadow: 0 8px 26px #0008 !important;
+  font: 600 11px/1.4 "Segoe UI", Inter, system-ui, sans-serif !important;
+}
