@@ -127,15 +127,17 @@ function createDirectoryHarness(cardCount = 10) {
   };
 }
 
-test("directory fallback reuses each card container during capture", () => {
-  const harness = createDirectoryHarness(10);
-  assert.equal(harness.samples.length, 10);
-  assert.ok(harness.samples.every((item) => item.type === "channel"));
-  // The card tree is deliberately three ancestors deep. A cache should make
-  // each ancestor's visible text be read only during the first lookup.
-  assert.equal(
-    harness.textReads,
-    harness.cardCount * 6,
-    "expected six text/layout reads per card after caching, got " + harness.textReads
-  );
+test("directory fallback keeps DOM text reads linear across catalogue sizes", () => {
+  for (const cardCount of [10, 30, 60]) {
+    const harness = createDirectoryHarness(cardCount);
+    assert.equal(harness.samples.length, cardCount);
+    assert.ok(harness.samples.every((item) => item.type === "channel"));
+    // The card tree is deliberately three ancestors deep. Discovery and text
+    // are cached only for this pass, so every card costs exactly six reads.
+    assert.equal(
+      harness.textReads,
+      cardCount * 6,
+      `expected ${cardCount * 6} reads for ${cardCount} cards, got ${harness.textReads}`
+    );
+  }
 });
