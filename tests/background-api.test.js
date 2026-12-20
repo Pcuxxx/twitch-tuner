@@ -8,6 +8,7 @@ const vm = require("node:vm");
 
 function createHarness(fetchImpl, storageValues = {}) {
   const listeners = [];
+  const storageChangeListeners = [];
   const writes = [];
   const local = { ...storageValues };
   const lastError = undefined;
@@ -41,7 +42,7 @@ function createHarness(fetchImpl, storageValues = {}) {
           for (const key of Array.isArray(keys) ? keys : [keys]) delete local[key];
         }
       },
-      onChanged: { addListener() {} }
+      onChanged: { addListener(listener) { storageChangeListeners.push(listener); } }
     },
     notifications: {
       create: async () => {},
@@ -101,7 +102,14 @@ function createHarness(fetchImpl, storageValues = {}) {
     });
   }
 
-  return { send, local, writes };
+  return {
+    send,
+    local,
+    writes,
+    async notifyStorageChanged(changes, area = "local") {
+      for (const listener of storageChangeListeners) listener(changes, area);
+    }
+  };
 }
 
 test("duplicate emote API requests from separate tabs share one network request", async () => {
@@ -200,26 +208,25 @@ test("concurrent external metric checks share one tracker request and reject red
   assert.equal(first.streamsCharts.status, "needs-key");
 });
 
-test("changing external API settings clears cached in-flight request identity", async () => {
+test("changing external API settings invalidates in-flight request identity", async () => {
   let fetchCount = 0;
-  let responseNumber = 0;
-  const listeners = [];
-  const harness = createHarness(async () => {
+  const harness = createHarness(async (_url, init) => {
     fetchCount += 1;
-    responseNumber += 1;
-    await new Promise((resolve) => setTimeout(resolve, 12));
-    return new Response(JSON.stringify({ data: { average_viewers: 100 + responseNumber } }), {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return new Response(JSON.stringify({ data: { average_viewers: 100 + fetchCount } }), {
       status: 200,
       headers: { "content-type": "application/json" }
     });
   });
 
-  const first = harness.send({ type: "TT_FETCH_EXTERNAL_METRICS", channel: "example_channel" });
-  await new Promise((resolve) => setTimeout(resolve, 2));
-  // Drive the same storage-change invalidation that fires when the user changes API keys.
-  const source = fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8");
-  // The cache clear handler is registered as a chrome.storage.onChanged listener.
-  // This harness exposes the listener list separately below in a second test.
-  await first;
-  assert.equal(fetchCount, 1);
+  const message = { type: "TT_FETCH_EXTERNAL_METRICS", channel: "example_channel" };
+  const first = harness.send(message);
+  await new Promise((resolve) => setTimeout(resolve, 8));
+  await harness.notifyStorageChanged({ streamschartsToken: { oldValue: "", newValue: "new-token" } });
+  const second = harness.send(message);
+  const [firstResult, secondResult] = await Promise.all([first, second]);
+
+  assert.equal(firstResult?.ok, true);
+  assert.equal(secondResult?.ok, true);
+  assert.equal(fetchCount, 2);
 });
