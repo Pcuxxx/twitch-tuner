@@ -1146,9 +1146,14 @@
     "directory", "downloads", "jobs", "p", "search", "settings",
     "subscriptions", "wallet", "inventory", "videos", "moderator"
   ]);
+  const VIEWER_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+  const VIEWER_DISCOVERY_TIMEOUT_MS = 15000;
   let viewerSourcesNode = null;
   let viewerSourcesHost = null;
   let viewerSourcesObserver = null;
+  let viewerSourcesObservedRoot = null;
+  let viewerSourcesDiscoveryObserver = null;
+  let viewerSourcesDiscoveryTimer = 0;
   let viewerSourcesSyncTimer = 0;
   let viewerSourcesRefreshTimer = 0;
   let viewerSourcesInFlight = false;
@@ -1178,12 +1183,15 @@
     link.rel = "noopener noreferrer";
     link.dataset.source = source;
     link.title = label;
+
     const sourceLabel = document.createElement("span");
     sourceLabel.className = "tt-viewer-source__label";
     sourceLabel.textContent = source === "tracker" ? "TT" : "SC";
+
     const value = document.createElement("strong");
     value.className = "tt-viewer-source__value";
     value.textContent = "—";
+
     const suffix = document.createElement("span");
     suffix.className = "tt-viewer-source__period";
     suffix.textContent = period;
@@ -1206,7 +1214,7 @@
       ),
       makeViewerSource(
         "streamscharts",
-        "Streams Charts · последний доступный 5-минутный срез параллельных зрителей",
+        "Streams Charts · последний доступный 5-минутный срез; значение может быть не текущим live-счётчиком",
         "5M",
         "https://streamscharts.com/channels/" + encodeURIComponent(channel)
       )
@@ -1237,15 +1245,18 @@
     const available = Boolean(result?.available);
     valueNode.textContent = available ? formatViewerSourceValue(result.value) : "—";
     link.classList.toggle("is-unavailable", !available);
-    link.classList.toggle("is-stale", result?.status === "stale");
+    link.classList.toggle("is-stale", Boolean(result?.stale || result?.status === "stale"));
+    link.classList.toggle("has-value", available);
+
     if (source === "tracker") {
       link.title = available
-        ? "TwitchTracker · среднее число зрителей за 30 дней · проверено " + describeMetricTime(result.updatedAt)
+        ? "TwitchTracker · среднее число зрителей за 30 дней, не live · данные получены " + describeMetricTime(result.updatedAt)
         : "TwitchTracker · " + (result?.message || "данные недоступны");
     } else {
       link.title = available
-        ? "Streams Charts · 5-минутный срез от " + describeMetricTime(result.sampleAt) +
-          " · запрос проверен " + describeMetricTime(result.updatedAt)
+        ? "Streams Charts · последний 5-минутный срез от " + describeMetricTime(result.sampleAt) +
+          (result.stale ? " · значение устарело" : "") +
+          " · запрос выполнен " + describeMetricTime(result.updatedAt)
         : "Streams Charts · " + (result?.message || "данные недоступны");
     }
   }
@@ -1259,31 +1270,35 @@
   function requestViewerSources() {
     if (!viewerSourcesNode || !viewerSourcesChannel || viewerSourcesInFlight ||
         document.visibilityState !== "visible") return;
-    viewerSourcesInFlight = true;
-    for (const source of ["tracker", "streamscharts"]) {
-      const link = viewerSourcesNode.querySelector('[data-source="' + source + '"]');
-      if (link && !link.classList.contains("has-value")) {
-        link.title = link.title + " · обновление…";
-      }
-    }
 
+    const requestedChannel = viewerSourcesChannel;
+    viewerSourcesInFlight = true;
     chrome.runtime.sendMessage({
       type: "TT_FETCH_EXTERNAL_METRICS",
-      channel: viewerSourcesChannel
+      channel: requestedChannel
     }, (response) => {
       const runtimeError = chrome.runtime.lastError;
       viewerSourcesInFlight = false;
-      if (runtimeError || !response?.ok || response.channel !== viewerSourcesChannel) {
-        if (viewerSourcesNode) {
-          paintViewerSource("tracker", { available: false, message: "Не удалось связаться с модулем статистики." });
-          paintViewerSource("streamscharts", { available: false, message: "Не удалось связаться с модулем статистики." });
-        }
+
+      // SPA navigation can change channels while the previous request is still in flight.
+      if (requestedChannel !== viewerSourcesChannel) {
+        requestViewerSources();
         return;
       }
+
+      if (runtimeError || !response?.ok || response.channel !== requestedChannel) {
+        paintViewerSource("tracker", {
+          available: false,
+          message: "Не удалось связаться с модулем статистики."
+        });
+        paintViewerSource("streamscharts", {
+          available: false,
+          message: "Не удалось связаться с модулем статистики."
+        });
+        return;
+      }
+
       paintViewerSources(response);
-      viewerSourcesNode.querySelectorAll(".tt-viewer-source").forEach((link) => {
-        link.classList.toggle("has-value", link.querySelector(".tt-viewer-source__value")?.textContent !== "—");
-      });
     });
   }
 
@@ -1295,21 +1310,59 @@
   function scheduleViewerSourcesRefresh() {
     stopViewerSourcesRefresh();
     if (!viewerSourcesNode || document.visibilityState !== "visible") return;
-    // The background service worker keeps separate source caches:
-    // TwitchTracker is refreshed every 30 minutes, Streams Charts at the selected interval.
     viewerSourcesRefreshTimer = window.setTimeout(() => {
       requestViewerSources();
       scheduleViewerSourcesRefresh();
-    }, 30 * 60 * 1000);
+    }, VIEWER_REFRESH_INTERVAL_MS);
   }
 
-  function ensureViewerSourcesObserver() {
-    if (viewerSourcesObserver || !document.documentElement) return;
+  function stopViewerSourcesObservers() {
+    if (viewerSourcesObserver) viewerSourcesObserver.disconnect();
+    if (viewerSourcesDiscoveryObserver) viewerSourcesDiscoveryObserver.disconnect();
+    if (viewerSourcesDiscoveryTimer) window.clearTimeout(viewerSourcesDiscoveryTimer);
+    viewerSourcesObserver = null;
+    viewerSourcesObservedRoot = null;
+    viewerSourcesDiscoveryObserver = null;
+    viewerSourcesDiscoveryTimer = 0;
+  }
+
+  function ensureViewerSourcesObserver(nativeCounter) {
+    const host = nativeCounter?.parentElement;
+    const rootNode = host?.parentElement?.parentElement || host?.parentElement || host;
+    if (!rootNode || (viewerSourcesObserver && viewerSourcesObservedRoot === rootNode)) return;
+
+    if (viewerSourcesObserver) viewerSourcesObserver.disconnect();
+    viewerSourcesObservedRoot = rootNode;
     viewerSourcesObserver = new MutationObserver(() => {
-      if (viewerSourcesNode?.isConnected) return;
-      queueViewerSourcesSync();
+      const currentCounter = findNativeViewerCounter();
+      const currentHost = currentCounter?.parentElement;
+      const needsSync = !currentCounter ||
+        !viewerSourcesNode?.isConnected ||
+        currentHost !== viewerSourcesHost ||
+        getCurrentChannelLogin() !== viewerSourcesChannel;
+      if (needsSync) queueViewerSourcesSync();
     });
-    viewerSourcesObserver.observe(document.documentElement, { childList: true, subtree: true });
+    // Observe only the small channel-header subtree, not the entire Twitch application.
+    viewerSourcesObserver.observe(rootNode, { childList: true, subtree: true });
+  }
+
+  function ensureViewerSourcesDiscovery() {
+    if (viewerSourcesDiscoveryObserver || !document.documentElement) return;
+    viewerSourcesDiscoveryObserver = new MutationObserver(() => {
+      if (!findNativeViewerCounter()) return;
+      viewerSourcesDiscoveryObserver?.disconnect();
+      viewerSourcesDiscoveryObserver = null;
+      if (viewerSourcesDiscoveryTimer) window.clearTimeout(viewerSourcesDiscoveryTimer);
+      viewerSourcesDiscoveryTimer = 0;
+      syncViewerSources();
+    });
+    // This broad observer exists only while the page header is first loading.
+    viewerSourcesDiscoveryObserver.observe(document.documentElement, { childList: true, subtree: true });
+    viewerSourcesDiscoveryTimer = window.setTimeout(() => {
+      viewerSourcesDiscoveryObserver?.disconnect();
+      viewerSourcesDiscoveryObserver = null;
+      viewerSourcesDiscoveryTimer = 0;
+    }, VIEWER_DISCOVERY_TIMEOUT_MS);
   }
 
   function queueViewerSourcesSync(delay = 450) {
@@ -1325,35 +1378,55 @@
     const enabled = Boolean(settings.enabled && settings.viewerComparisonEnabled && channel);
     if (!enabled) {
       stopViewerSourcesRefresh();
+      stopViewerSourcesObservers();
       viewerSourcesNode?.remove();
       viewerSourcesNode = null;
       viewerSourcesHost = null;
       viewerSourcesChannel = "";
-      if (viewerSourcesObserver) viewerSourcesObserver.disconnect();
-      viewerSourcesObserver = null;
       return;
     }
 
-    ensureViewerSourcesObserver();
     const nativeCounter = findNativeViewerCounter();
-    if (!nativeCounter?.parentElement) return;
-    const host = nativeCounter.parentElement;
+    if (!nativeCounter?.parentElement) {
+      viewerSourcesNode?.remove();
+      viewerSourcesNode = null;
+      viewerSourcesHost = null;
+      stopViewerSourcesRefresh();
+      if (viewerSourcesObserver) viewerSourcesObserver.disconnect();
+      viewerSourcesObserver = null;
+      viewerSourcesObservedRoot = null;
+      ensureViewerSourcesDiscovery();
+      return;
+    }
 
-    if (!viewerSourcesNode || !viewerSourcesNode.isConnected || viewerSourcesHost !== host) {
+    if (viewerSourcesDiscoveryObserver) {
+      viewerSourcesDiscoveryObserver.disconnect();
+      viewerSourcesDiscoveryObserver = null;
+    }
+    if (viewerSourcesDiscoveryTimer) window.clearTimeout(viewerSourcesDiscoveryTimer);
+    viewerSourcesDiscoveryTimer = 0;
+
+    ensureViewerSourcesObserver(nativeCounter);
+    const host = nativeCounter.parentElement;
+    const channelChanged = viewerSourcesChannel !== channel;
+    const nodeNeedsCreate = !viewerSourcesNode ||
+      !viewerSourcesNode.isConnected ||
+      viewerSourcesHost !== host ||
+      channelChanged;
+
+    if (nodeNeedsCreate) {
       viewerSourcesNode?.remove();
       viewerSourcesNode = createViewerSourcesNode(channel);
       viewerSourcesHost = host;
+      viewerSourcesChannel = channel;
+      // This inserts our sibling after Twitch's counter wrapper. The Twitch node itself
+      // is never edited, hidden, replaced, reparented or assigned new text.
       host.insertAdjacentElement("afterend", viewerSourcesNode);
-    } else if (viewerSourcesChannel !== channel) {
-      viewerSourcesNode.querySelectorAll(".tt-viewer-source").forEach((link) => {
-        link.querySelector(".tt-viewer-source__value").textContent = "—";
-      });
+      requestViewerSources();
     }
 
-    const channelChanged = viewerSourcesChannel !== channel;
-    viewerSourcesChannel = channel;
-    if (document.visibilityState === "visible" && (channelChanged || !viewerSourcesRefreshTimer)) {
-      requestViewerSources();
+    if (document.visibilityState === "visible" && !viewerSourcesRefreshTimer) {
+      if (!nodeNeedsCreate) requestViewerSources();
       scheduleViewerSourcesRefresh();
     }
   }
