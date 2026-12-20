@@ -83,6 +83,9 @@ def main() -> None:
         fail("В popup отсутствует индикатор или цикл автообновления состояния плеера")
     if "stopPlayerPolling" not in popup_js or 'window.addEventListener("pagehide"' not in popup_js:
         fail("Опрос плеера должен останавливаться при закрытии popup")
+    content_js = (ROOT / "content.js").read_text(encoding="utf-8")
+    if "RESOURCE_METRICS_CACHE_MS = 10000" not in content_js or ".slice(-250)" not in content_js:
+        fail("Resource Timing диагностика должна кешироваться и ограничивать размер выборки")
 
     for script in ("background.js", "content.js", "popup.js"):
         try:
