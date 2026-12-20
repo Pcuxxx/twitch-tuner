@@ -142,6 +142,10 @@ async function importSettingsBackup(file) {
     }
 
     const restored = sanitizeImportedSettings(parsed);
+    // Keep credentials already configured in this profile; they are deliberately absent from backups.
+    const currentCredentials = await chrome.storage.local.get(["streamsChartsClientId", "streamschartsToken"]);
+    restored.streamsChartsClientId = String(currentCredentials.streamsChartsClientId || "").slice(0, 200);
+    restored.streamschartsToken = String(currentCredentials.streamschartsToken || "").slice(0, 500);
     window.clearTimeout(textSaveTimer);
     textSaveTimer = 0;
     await saveQueue;
@@ -227,7 +231,12 @@ async function broadcastSettings(settings, syncChatRule = false) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id && /^https:\/\/(www\.|m\.)?twitch\.tv\//i.test(tab.url || "")) {
-      await chrome.tabs.sendMessage(tab.id, { type: "TT_APPLY_SETTINGS", settings });
+      const pageSettings = { ...settings };
+      // API credentials remain in extension storage and are read only by the background worker.
+      delete pageSettings.streamsChartsClientId;
+      delete pageSettings.streamschartsToken;
+      delete pageSettings.streamsChartsRefreshMinutes;
+      await chrome.tabs.sendMessage(tab.id, { type: "TT_APPLY_SETTINGS", settings: pageSettings });
     }
   } catch (_) {
     // The current page may not be Twitch or may not have loaded the content script.
