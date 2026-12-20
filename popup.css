@@ -183,3 +183,30 @@ input[type="range"] { display: block; width: 100%; margin: 10px 0 0; accent-colo
 #playerStateBadge[data-state="paused"],
 #playerStateBadge[data-state="not-found"],
 #playerStateBadge[data-state="ended"] { color: #aaa1b2; }
+
+
+.settings-transfer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 8px 0 3px;
+}
+.settings-transfer .secondary-button {
+  min-height: 36px;
+  padding: 8px 9px;
+  font-size: 9px;
+}
+.transfer-status { margin-top: 5px; }
+.transfer-status.is-error { color: #e69b9b; }
+.store-update-card { align-items: flex-start; }
+.store-update-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 7px;
+  background: #2b2435;
+  color: #bda0db;
+  font-size: 17px;
+}
