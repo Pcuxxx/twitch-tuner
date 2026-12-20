@@ -69,6 +69,10 @@ def main() -> None:
         if host not in hosts:
             fail(f"Не добавлено разрешение для внешнего источника: {host}")
 
+    for runtime_path in ("content.js", "background.js", "popup.js"):
+        if "blockTwitchAds: true" not in (ROOT / runtime_path).read_text(encoding="utf-8"):
+            fail("Настройка blockTwitchAds отсутствует в " + runtime_path)
+
     if not {"tabs", "notifications"}.issubset(set(manifest.get("permissions") or [])):
         fail("Для рабочей панели нужны разрешения tabs и notifications")
 
@@ -122,6 +126,14 @@ def main() -> None:
             fail(f"Не найдена реализация внешних показателей аудитории: {marker}")
     if "nativeCounter.textContent" in content_js or "nativeCounter.innerHTML" in content_js:
         fail("Внешние показатели не должны изменять оригинальный счётчик Twitch")
+
+    if "twitch-adblock.js" not in " ".join(
+        script for entry in content_scripts if entry.get("world") == "MAIN"
+        for script in (entry.get("js") or [])
+    ):
+        fail("VAFT должен загружаться в MAIN world")
+    if "TT_FETCH_EMOTE_JSON" not in (ROOT / "background.js").read_text(encoding="utf-8"):
+        fail("Фоновый обработчик каталога эмотов не зарегистрирован")
 
     background_js = (ROOT / "background.js").read_text(encoding="utf-8")
     for marker in ("fetchTwitchTrackerMetric", "fetchStreamsChartsMetric", "TT_FETCH_EXTERNAL_METRICS",
