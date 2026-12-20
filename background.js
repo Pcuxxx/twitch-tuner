@@ -154,7 +154,7 @@ async function requestJson(url, headers = {}) {
       headers: { Accept: "application/json", ...headers },
       cache: "no-store",
       credentials: "omit",
-      redirect: "follow",
+      redirect: "error",
       signal: controller.signal
     });
     if (!response.ok) {
@@ -377,13 +377,18 @@ function fetchExternalViewerMetrics(channel) {
   const key = String(channel || "").toLowerCase();
   const existing = externalMetricRequests.get(key);
   if (existing) return existing;
-  const request = fetchExternalViewerMetricsUncached(key)
-    .finally(() => externalMetricRequests.delete(key));
+  let request;
+  request = fetchExternalViewerMetricsUncached(key)
+    .finally(() => {
+      if (externalMetricRequests.get(key) === request) externalMetricRequests.delete(key);
+    });
   externalMetricRequests.set(key, request);
   return request;
 }
 
 async function clearExternalMetricCaches() {
+  // Drop in-flight deduplication entries when credentials or refresh policy changes.
+  externalMetricRequests.clear();
   try {
     const all = await chrome.storage.local.get(null);
     const keys = Object.keys(all).filter((key) => key.startsWith(METRICS_CACHE_PREFIX));
