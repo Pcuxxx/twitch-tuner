@@ -11,9 +11,9 @@
     <header class="topbar">
       <img class="brand-mark" src="icons/icon48.png" alt="" aria-hidden="true">
       <div class="brand-copy">
-        <div class="eyebrow">EDGE EXTENSION <span>·</span> CONTROL CENTER</div>
+        <div class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</div>
         <h1>Twitch <span>Tuner</span></h1>
-        <p>Настройка видео, интерфейса и чата Twitch</p>
+        <p>Инструменты для плеера, чата и страницы Twitch</p>
       </div>
       <label class="master-switch" title="Включить или отключить оптимизации">
         <input id="enabled" type="checkbox" aria-label="Включить Twitch Tuner">
@@ -36,7 +36,7 @@
 
     <section class="tab-panel active" data-panel="home" role="tabpanel">
       <div class="section-intro">
-        <div><span class="eyebrow">QUICK SETUP</span><h2>Профиль работы</h2></div>
+        <div><span class="eyebrow">БЫСТРЫЕ ПРОФИЛИ</span><h2>Профиль работы</h2></div>
         <span class="micro-note">Меняет настройки одним действием</span>
       </div>
       <div class="presets" aria-label="Профили оптимизации">
@@ -52,7 +52,7 @@
       </div>
 
       <div class="section-intro compact-intro">
-        <div><span class="eyebrow">LIVE TELEMETRY</span><h2>Состояние плеера</h2></div>
+        <div><span class="eyebrow">СОСТОЯНИЕ ВИДЕО</span><h2>Состояние плеера</h2></div>
         <button class="inline-button" id="refreshHome" type="button">Обновить ↻</button>
       </div>
       <div class="metric-grid">
@@ -61,8 +61,8 @@
         <article class="metric-card"><span>Буфер</span><strong id="homeBuffer">—</strong><small>Секунд впереди</small></article>
         <article class="metric-card"><span>Состояние</span><strong class="state-value" id="homeState">Не проверено</strong><small id="homeFPS">Ожидает замера</small></article>
       </div>
-      <p class="telemetry-stamp" id="playerUpdatedAt">Данные обновляются, пока окно расширения открыто</p>
-      <div class="notice-line"><span class="notice-icon">i</span><p>Показатели читаются из браузерного видеоплеера. Расширение не может принудительно разогнать декодер или исправить плохое соединение, но поможет определить причину и выбрать подходящее качество.</p></div>
+      <p class="telemetry-stamp" id="playerUpdatedAt">Обзор обновляется раз в 6 секунд</p>
+      <div class="notice-line"><span class="notice-icon">i</span><p>Диагностика читает доступные браузеру показатели. Она помогает отделить проблемы сети от потерь кадров, но не подменяет мониторинг системы.</p></div>
       <div class="home-actions">
         <button class="primary-button" id="openVideoTab" type="button">Открыть диагностику видео <span>↗</span></button>
         <span class="save-state" id="saveState">Настройки применяются автоматически</span>
@@ -71,7 +71,7 @@
 
     <section class="tab-panel" data-panel="video" role="tabpanel" hidden>
       <div class="section-intro">
-        <div><span class="eyebrow">PLAYER HEALTH</span><h2>Видео и производительность</h2></div>
+        <div><span class="eyebrow">СОСТОЯНИЕ ПЛЕЕРА</span><h2>Видео и производительность</h2></div>
         <span class="micro-note" id="playerStateBadge">Ожидает проверки</span>
       </div>
       <div class="metric-grid metrics-large">
@@ -84,9 +84,9 @@
         <button class="primary-button" id="refreshDiagnostics" type="button">Снять показатели <span>↻</span></button>
         <button class="secondary-button" id="recoverPlayer" type="button">Восстановить плеер</button>
       </div>
-      <p class="inline-status" id="playerStatus" aria-live="polite">Статус обновляется автоматически каждые 3 секунды, пока открыто это окно.</p>
+      <p class="inline-status" id="playerStatus" aria-live="polite">В активном разделе видео данные обновляются раз в 3 секунды.</p>
 
-      <div class="subsection-heading"><h3>Сеть и Twitch-сервисы</h3><span class="micro-note">Без постоянных запросов</span></div>
+      <div class="subsection-heading"><h3>Сеть и соединение</h3><span class="micro-note">Проверка по запросу</span></div>
       <button class="secondary-button full-button" id="runNetworkTest" type="button">Запустить сетевую проверку</button>
       <div class="network-grid">
         <article class="network-card"><span>Twitch Web</span><strong id="pingTwitch">—</strong><small>Полное HTTP-время</small></article>
@@ -96,8 +96,8 @@
       </div>
       <p class="diagnostic-note" id="networkNote">Twitch Web — время HTTP-запроса. CDN TTFB доступен только если Twitch раскрывает тайминги браузеру. Browser RTT — общая оценка соединения, а не адресный замер; для Chat WS нет надёжного публичного ping API.</p>
 
-      <div class="subsection-heading"><h3>Качество трансляции</h3><span class="micro-note">Ручное применение</span></div>
-      <label class="field-label" for="quality">Выбрать качество</label>
+      <div class="subsection-heading"><h3>Качество видео</h3><span class="micro-note">Прямое управление плеером</span></div>
+      <label class="field-label" for="quality">Доступные варианты</label>
       <div class="quality-row">
         <select id="quality">
           <option value="auto">Авто · Twitch решает сам</option>
@@ -110,7 +110,7 @@
         </select>
         <button class="apply-button" id="applyQuality" type="button">Применить</button>
       </div>
-      <p class="inline-status" id="qualityHelp">При частых пропусках кадров попробуй снизить качество. При большом буфере проблема чаще связана с декодированием, а при малом — с сетью или CDN.</p>
+      <p class="inline-status" id="qualityHelp">Список загружается из текущего плеера. Изменение применяется без открытия меню Twitch.</p>
 
       <div class="subsection-heading"><h3>Оптимизация плеера</h3></div>
       <label class="setting-row"><span class="setting-icon">▧</span><span class="setting-copy"><b>Отключать видео-превью</b><small>Останавливает ролики в карточках каналов</small></span><input class="toggle" id="disablePreviews" type="checkbox"></label>
@@ -123,7 +123,7 @@
 
     <section class="tab-panel" data-panel="chat" role="tabpanel" hidden>
       <div class="section-intro">
-        <div><span class="eyebrow">CHAT TOOLKIT</span><h2>Чат трансляции</h2></div>
+        <div><span class="eyebrow">ИНСТРУМЕНТЫ ЧАТА</span><h2>Чат трансляции</h2></div>
         <span class="micro-note" id="chatStateBadge">Проверка по запросу</span>
       </div>
       <div class="chat-status-card">
@@ -152,7 +152,7 @@
 
     <section class="tab-panel" data-panel="layout" role="tabpanel" hidden>
       <div class="section-intro">
-        <div><span class="eyebrow">SITE CLEANUP</span><h2>Интерфейс Twitch</h2></div>
+        <div><span class="eyebrow">НАСТРОЙКА СТРАНИЦЫ</span><h2>Интерфейс Twitch</h2></div>
         <span class="micro-note">Только явные изменения</span>
       </div>
       <label class="setting-row"><span class="setting-icon">☷</span><span class="setting-copy"><b>Скрыть боковую панель</b><small>Убирает список каналов слева</small></span><input class="toggle" id="hideSidebar" type="checkbox"></label>
@@ -176,16 +176,9 @@
       <p class="inline-status" id="layoutStatus">Сброс вернёт безопасные настройки по умолчанию.</p>
     </section>
 
-    <section class="update-card store-update-card" aria-label="Обновления расширения">
-      <span class="store-update-mark" aria-hidden="true">↻</span>
-      <div class="update-copy">
-        <b>Обновления через Microsoft Edge</b>
-        <small>После установки из Edge Add-ons новые версии загружаются и устанавливаются самим браузером. Тестовые ZIP-сборки из GitHub обновляются вручную.</small>
-      </div>
-    </section>
 
     <footer class="footer">
-      <div class="privacy-line"><span class="privacy-check">✓</span> Настройки локально · без аналитики и трекеров</div>
+      <div class="privacy-line"><span class="privacy-check">✓</span> Настройки остаются в браузере · без аналитики</div>
       <span class="save-state" id="footerSaveState">Готово</span>
     </footer>
   </main>

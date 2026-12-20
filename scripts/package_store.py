@@ -14,6 +14,7 @@ RUNTIME_FILES = {
     "manifest.json",
     "background.js",
     "content.js",
+    "page-bridge.js",
     "popup.html",
     "popup.js",
     "popup.css",
