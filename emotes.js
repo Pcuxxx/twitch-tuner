@@ -166,11 +166,36 @@
     return id;
   }
   async function sevenChannel(id) {
-    const payload=await api("https://api.7tv.app/v3/users/twitch/"+encodeURIComponent(id));
-    let set=payload?.emote_set || payload?.user?.emote_set || null;
-    const setId=String(set?.id || payload?.emote_set_id || payload?.user?.emote_set_id || "");
-    if (!Array.isArray(set?.emotes) && setId) set=await api("https://api.7tv.app/v3/emote-sets/"+encodeURIComponent(setId));
-    return (Array.isArray(set?.emotes)?set.emotes:[]).map((item)=>fromSeven(item,"channel")).filter(Boolean);
+    const payload = await api("https://api.7tv.app/v3/users/twitch/" + encodeURIComponent(id));
+    const root = Array.isArray(payload) ? payload[0] : payload;
+    const user = root?.user && typeof root.user === "object" ? root.user : null;
+    const connections = [
+      ...(Array.isArray(root?.connections) ? root.connections : []),
+      ...(Array.isArray(user?.connections) ? user.connections : [])
+    ];
+    const twitchConnection = connections.find((item) =>
+      String(item?.platform || "").toLowerCase() === "twitch"
+    );
+    const candidates = [
+      root?.emote_set,
+      user?.emote_set,
+      twitchConnection?.emote_set
+    ];
+    let set = candidates.find((item) => item && typeof item === "object") || null;
+    const setId = String(
+      set?.id ||
+      (typeof root?.emote_set === "string" ? root.emote_set : "") ||
+      root?.emote_set_id ||
+      user?.emote_set_id ||
+      user?.style?.active_emote_set_id ||
+      twitchConnection?.emote_set_id ||
+      ""
+    );
+    if (!Array.isArray(set?.emotes) && setId) {
+      set = await api("https://api.7tv.app/v3/emote-sets/" + encodeURIComponent(setId));
+    }
+    return (Array.isArray(set?.emotes) ? set.emotes : [])
+      .map((item) => fromSeven(item, "channel")).filter(Boolean);
   }
   async function bttvChannel(id) {
     const payload=await api("https://api.betterttv.net/3/cached/users/twitch/"+encodeURIComponent(id));
