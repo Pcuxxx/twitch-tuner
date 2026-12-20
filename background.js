@@ -473,6 +473,18 @@ function sanitizeObservation(raw) {
   };
 }
 
+// Multiple Twitch tabs can report samples almost simultaneously. Serialize the
+// read-modify-write transaction so one tab cannot overwrite another tab's samples.
+let workspaceObservationQueue = Promise.resolve();
+
+function enqueueWorkspaceObservations(rawSamples) {
+  const operation = workspaceObservationQueue.then(() => saveWorkspaceObservations(rawSamples));
+  workspaceObservationQueue = operation.catch((error) => {
+    console.warn("Twitch Tuner: не удалось сохранить очередь наблюдений.", error);
+  });
+  return operation;
+}
+
 async function saveWorkspaceObservations(rawSamples) {
   if (!Array.isArray(rawSamples)) return { ok: false, saved: 0 };
   const clean = rawSamples.slice(0, 100).map(sanitizeObservation).filter(Boolean);
@@ -585,7 +597,7 @@ async function saveWorkspaceObservations(rawSamples) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "TT_SAVE_OBSERVATIONS") return false;
-  saveWorkspaceObservations(message.samples)
+  enqueueWorkspaceObservations(message.samples)
     .then(sendResponse)
     .catch((error) => {
       console.warn("Twitch Tuner: не удалось сохранить локальные наблюдения.", error);
