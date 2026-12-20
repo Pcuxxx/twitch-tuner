@@ -164,7 +164,7 @@ def main() -> None:
         if marker not in emotes_js:
             fail("В обработчике эмотов чата отсутствует ожидаемая функция: " + marker)
     adblock_js = (ROOT / "twitch-adblock.js").read_text(encoding="utf-8")
-    for marker in ("TwitchAdSolutions", "twitch-adblock-config:v1", "startVaft", "IsAdStrippingEnabled"):
+    for marker in ("TwitchAdSolutions", "twitch-tuner:adblock-config:v1", "startVaft", "IsAdStrippingEnabled"):
         if marker not in adblock_js:
             fail("В обработчике видеорекламы отсутствует ожидаемый элемент: " + marker)
     if "data-panel=\"emotes\"" in (ROOT / "workspace.html").read_text(encoding="utf-8"):
