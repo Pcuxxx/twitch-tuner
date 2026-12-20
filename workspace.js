@@ -371,9 +371,11 @@
 
   async function refreshData() {
     setStatus("Обновляю локальные данные…");
+    try {
+      await sendToTwitch({ type: "TT_CAPTURE_PAGE_DATA" });
+    } catch (_) {}
     await loadData();
-    try { await sendToTwitch({ type: "TT_CAPTURE_PAGE_DATA" }); } catch (_) {}
-    setStatus("Данные обновлены. Новые замеры появятся после посещения каталога Twitch.");
+    setStatus("Локальные данные обновлены.");
   }
 
   function bindEvents() {
