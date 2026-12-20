@@ -10,8 +10,8 @@ function clone(value) {
   return structuredClone(value);
 }
 
-function createBackgroundHarness({ failFirstWrite = false } = {}) {
-  const state = {};
+function createBackgroundHarness({ failFirstWrite = false, initialState = {} } = {}) {
+  const state = clone(initialState);
   const listeners = [];
   let failedWrite = false;
 
@@ -142,4 +142,32 @@ test("a failed observation write does not block later saves", async () => {
   assert.equal(second?.ok, true);
   const channels = (harness.state.tt_observations_v1 || []).map((item) => item.channel);
   assert.deepEqual(channels, ["beta"]);
+});
+
+test("observation saves do not overwrite channel notes edited in the workspace", async () => {
+  const harness = createBackgroundHarness({
+    initialState: {
+      tt_workspace_v1: {
+        channels: [{ name: "alpha", note: "before", notify: true }],
+        notificationsEnabled: true
+      }
+    }
+  });
+  const saving = harness.send({
+    type: "TT_SAVE_OBSERVATIONS",
+    samples: [{ ...sample("alpha"), statusKnown: true }]
+  });
+
+  // Simulate an edit from workspace.js after the background worker has read
+  // the old preferences but before it finishes persisting the observation.
+  await new Promise((resolve) => setTimeout(resolve, 8));
+  harness.state.tt_workspace_v1.channels[0].note = "edited during observation save";
+
+  const result = await saving;
+  assert.equal(result?.ok, true);
+  assert.equal(
+    harness.state.tt_workspace_v1.channels[0].note,
+    "edited during observation save"
+  );
+  assert.equal(harness.state.tt_channel_status_v1.alpha.isLive, true);
 });
