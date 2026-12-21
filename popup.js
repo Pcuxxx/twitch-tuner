@@ -258,6 +258,13 @@ function sanitizeImportedSettings(input) {
     }
   }
 
+  // The popup exposes one chat toggle for both hiding the chat and blocking
+  // its IRC connection. Normalize inconsistent backups to the same value the
+  // UI displays, so stored state cannot disagree with the checkbox.
+  const chatDisabled = Boolean(clean.hideChat && clean.blockChat);
+  clean.hideChat = chatDisabled;
+  clean.blockChat = chatDisabled;
+
   return clean;
 }
 
