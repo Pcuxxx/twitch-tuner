@@ -42,3 +42,26 @@ test("repeated-message cache refreshes insertion order before pruning", () => {
   assert.equal(context.rememberRecentChatMessage("message-0", 203), 201);
   assert.equal(recentChatMessages.size, 180);
 });
+
+
+test("repeated-message keys are isolated by Twitch channel", () => {
+  const source = readSource("content.js");
+  const start = source.indexOf("  function recentChatMessageKey(");
+  const end = source.indexOf("\n  function processChatMessage", start);
+  assert.notEqual(start, -1, "channel-scoped key helper must exist");
+  assert.notEqual(end, -1, "channel-scoped key helper must end before processing");
+
+  const context = vm.createContext({});
+  vm.runInContext(
+    source.slice(start, end) + "\nthis.recentChatMessageKey = recentChatMessageKey;",
+    context,
+    { filename: "recent-chat-channel-key.js" }
+  );
+
+  const firstChannelKey = context.recentChatMessageKey("channel_one", "streamer", "hello everyone");
+  const sameChannelKey = context.recentChatMessageKey("CHANNEL_ONE", "streamer", "hello everyone");
+  const otherChannelKey = context.recentChatMessageKey("channel_two", "streamer", "hello everyone");
+
+  assert.equal(firstChannelKey, sameChannelKey);
+  assert.notEqual(firstChannelKey, otherChannelKey);
+});
