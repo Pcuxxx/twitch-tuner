@@ -266,6 +266,8 @@ test("late channel emote response is cached without replacing the active channel
   const context = vm.createContext({
     state,
     MAX_CHANNEL: 420,
+    CACHE_TTL: 6 * 60 * 60 * 1000,
+    PARTIAL_CACHE_RETRY_MS: 5 * 60 * 1000,
     Date,
     Promise,
     Map,
