@@ -172,3 +172,78 @@ test("partial global emote cache retries failed providers after five minutes", a
   assert.equal(harness.calls.get("api.betterttv.net"), 2);
   assert.equal(harness.calls.get("api.frankerfacez.com"), 2);
 });
+
+
+function extractFunction(source, start, end) {
+  const startIndex = source.indexOf(start);
+  if (startIndex < 0) throw new Error("Function not found: " + start);
+  const endIndex = source.indexOf(end, startIndex);
+  if (endIndex < 0) throw new Error("Function boundary not found: " + end);
+  return source.slice(startIndex, endIndex);
+}
+
+test("disabling custom emotes restores their original text in chat", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "emotes.js"), "utf8");
+  const restoreSource = extractFunction(
+    source,
+    "  function restoreRenderedEmotes() {",
+    "\n  function emoteNode"
+  );
+  const disableSource = extractFunction(
+    source,
+    "  function setEnabled(enabled){",
+    "\n  window.TwitchTunerEmotes"
+  );
+
+  const replacements = [];
+  const clearedTimers = [];
+  const wrappers = [
+    {
+      dataset: { ttEmoteName: "KEKW" },
+      querySelector() { return null; },
+      getAttribute() { return "KEKW"; },
+      replaceWith(node) { replacements.push(node); }
+    },
+    {
+      dataset: {},
+      querySelector(selector) {
+        assert.equal(selector, ".tt-emote-accessible");
+        return { textContent: "PogChamp" };
+      },
+      getAttribute() { return "PogChamp"; },
+      replaceWith(node) { replacements.push(node); }
+    }
+  ];
+  const state = { enabled: true, retryTimer: 17 };
+  let rebuildCalls = 0;
+  const context = vm.createContext({
+    state,
+    document: {
+      querySelectorAll(selector) {
+        assert.equal(selector, ".tt-custom-emote");
+        return wrappers;
+      },
+      createTextNode(value) {
+        return { nodeType: 3, nodeValue: value, textContent: value };
+      }
+    },
+    window: { clearTimeout(id) { clearedTimers.push(id); } },
+    rebuildIndex() { rebuildCalls += 1; },
+    initialize() { throw new Error("initialize must not run while disabling"); },
+    Boolean,
+    String
+  });
+
+  vm.runInContext(
+    restoreSource + "\n" + disableSource + "\nthis.disable = setEnabled;",
+    context,
+    { filename: "emote-disable.js" }
+  );
+  context.disable(false);
+
+  assert.equal(state.enabled, false);
+  assert.equal(state.retryTimer, 0);
+  assert.deepEqual(clearedTimers, [17]);
+  assert.deepEqual(replacements.map((node) => node.nodeValue), ["KEKW", "PogChamp"]);
+  assert.equal(rebuildCalls, 1);
+});
