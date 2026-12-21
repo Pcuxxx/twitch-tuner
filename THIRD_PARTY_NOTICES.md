@@ -2,14 +2,14 @@
 
 ## TwitchAdSolutions (VAFT)
 
-Twitch Tuner includes a modified page-world adaptation of the VAFT userscript from TwitchAdSolutions, maintained by StoneyDev.
+Twitch Tuner includes a modified page-world integration of the VAFT userscript from TwitchAdSolutions, maintained by Helli24.
 
-- Repository: https://github.com/StoneyDev/TwitchAdSolutions
-- Source file: vaft/vaft.user.js
-- Original author and contributor credits referenced by upstream: https://github.com/cleanlock/VideoAdBlockForTwitch#credits
-- Upstream commit pinned for this build: 64b562e0246731602fb81efb157a3be94e8f5d87
-- The userscript metadata and automatic userscript-update headers were removed. The engine is started by Twitch Tuner's own setting.
-- The code remains under the MIT License.
+- Repository: https://github.com/Helli24/TwitchAdSolutions
+- Source file: `vaft/vaft.user.js`
+- Release: `v68.23.3` (internal version 138), published 2026-12-20.
+- Upstream commit pinned for this build: 6931ee576ae0e7cf102cb74fc5068950ff08ad26
+- The userscript metadata and automatic userscript-update headers were removed. The engine is bundled locally and starts only after Twitch Tuner receives its own enabled setting.
+- The upstream project and this included code are distributed under the MIT License.
 
 Copyright (c) 2020-present TwitchAdSolutions Contributors
 
