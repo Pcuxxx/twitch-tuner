@@ -306,7 +306,9 @@ html.tt-chat-filter-active .tt-chat-highlighted {
   }
   .tt-custom-emote,
   .tt-custom-emote::before,
-  .tt-custom-emote::after {
+  .tt-custom-emote::after,
+  #tt-chat-paused-placeholder .tt-chat-paused-enable,
+  #tt-viewer-sources .tt-viewer-source {
     transition: none !important;
   }
 }
