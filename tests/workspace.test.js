@@ -32,6 +32,7 @@ class FakeElement {
     this.childElementCount = this.children.length;
   }
   replaceChildren(...nodes) {
+    this.replaceChildrenCount = (this.replaceChildrenCount || 0) + 1;
     this.children = [...nodes];
     this.childElementCount = this.children.length;
     this._textContent = "";
@@ -319,4 +320,36 @@ test("workspace groups samples with one sort and preserves latest, growth and st
   );
   assert.equal(context.previousKnownStatus(alice.items, alice.latest.capturedAt).isLive, false);
   assert.equal(context.previousKnownStatus(groups[1].items, groups[1].latest.capturedAt), null);
+});
+
+
+test("Radar search debounces rapid input and waits for IME composition to finish", async () => {
+  const harness = createWorkspaceHarness();
+  await harness.waitFor(() => harness.elements.has("radarList"));
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  const search = harness.elements.get("radarSearch");
+  const list = harness.elements.get("radarList");
+  const initialRenders = list.replaceChildrenCount || 0;
+
+  search.value = "a";
+  search.listeners.input();
+  search.value = "al";
+  search.listeners.input();
+  search.value = "ali";
+  search.listeners.input();
+
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(list.replaceChildrenCount, initialRenders + 1, "rapid keystrokes should produce one render");
+
+  const beforeComposition = list.replaceChildrenCount;
+  search.listeners.compositionstart();
+  search.value = "алис";
+  search.listeners.input();
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  assert.equal(list.replaceChildrenCount, beforeComposition, "intermediate IME input must not rerender");
+
+  search.listeners.compositionend();
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  assert.equal(list.replaceChildrenCount, beforeComposition + 1, "composition end should schedule one render");
 });
