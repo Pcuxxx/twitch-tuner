@@ -27,12 +27,12 @@
     '[data-a-target="video-player"]'
   ].join(",");
 
-    const RESERVED_PATHS = new Set([
+  const RESERVED_PATHS = new Set([
     "directory", "downloads", "jobs", "settings", "subscriptions",
     "inventory", "wallet", "friends", "videos", "search", "p",
     "turbo", "drops", "following", "about", "login", "signup",
     "browse", "clip", "clips", "moderator", "moderation", "creator-dashboard",
-    "directory", "settings", "subscriptions", "collections", "downloads"
+    "collections"
   ]);
 
   function normalizeChannel(value) {
