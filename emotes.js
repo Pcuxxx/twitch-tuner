@@ -348,9 +348,23 @@
     schedulePartialCacheRetry();
   }
 
+  function restoreRenderedEmotes() {
+    const wrappers = document.querySelectorAll(".tt-custom-emote");
+    for (const wrapper of wrappers) {
+      const name = String(
+        wrapper.dataset?.ttEmoteName ||
+        wrapper.querySelector(".tt-emote-accessible")?.textContent ||
+        wrapper.getAttribute("aria-label") ||
+        ""
+      );
+      if (name) wrapper.replaceWith(document.createTextNode(name));
+    }
+  }
+
   function emoteNode(item) {
     const wrapper=document.createElement("span");
     wrapper.className="tt-custom-emote";wrapper.title=item.name+" · "+item.provider.toUpperCase();
+    wrapper.dataset.ttEmoteName = item.name;
     wrapper.setAttribute("role","img");wrapper.setAttribute("aria-label",item.name);
     const image=document.createElement("img");
     image.src=item.url;image.alt=item.name;image.loading="lazy";image.decoding="async";
@@ -418,6 +432,7 @@
     if(!state.enabled){
       if(state.retryTimer)window.clearTimeout(state.retryTimer);
       state.retryTimer=0;
+      restoreRenderedEmotes();
       rebuildIndex();
       return;
     }
