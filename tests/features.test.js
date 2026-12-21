@@ -132,8 +132,14 @@ function createDirectoryHarness(cardCount = 10) {
     cardCount,
     get textReads() { return textReads; },
     get samples() { return capturedSamples; },
-    triggerMutation(target) {
-      mutationObservers[0]?.callback([{ type: "childList", target, addedNodes: [] }]);
+    get observerOptions() {
+      return mutationObservers[0]?.options || null;
+    },
+    triggerMutation(target, type = "childList") {
+      mutationObservers[0]?.callback([{ type, target, addedNodes: [] }]);
+    },
+    triggerMutations(records) {
+      mutationObservers[0]?.callback(records);
     },
     pendingCaptureTimers() {
       return timers.filter((timer) => timer.delay === 1800 && !timer.cleared && !timer.executed).length;
@@ -180,8 +186,23 @@ test("chat and player mutations do not reschedule the page capture debounce", ()
     }
   };
 
+  assert.deepEqual(harness.observerOptions, {
+    childList: true,
+    subtree: true,
+    characterData: true
+  });
+
   harness.triggerMutation(chatTarget);
   harness.triggerMutation(playerTarget);
+  const chatTextNode = {
+    nodeType: 3,
+    parentElement: {
+      closest(selector) {
+        return selector.includes('[role="log"]') ? this : null;
+      }
+    }
+  };
+  harness.triggerMutation(chatTextNode, "characterData");
   assert.equal(harness.pendingCaptureTimers(), 0);
 
   const channelTarget = {
@@ -190,4 +211,11 @@ test("chat and player mutations do not reschedule the page capture debounce", ()
   };
   harness.triggerMutation(channelTarget);
   assert.equal(harness.pendingCaptureTimers(), 1);
+
+  const mixedBatch = [
+    { type: "childList", target: chatTarget, addedNodes: [] },
+    { type: "characterData", target: { nodeType: 3, parentElement: channelTarget }, addedNodes: [] }
+  ];
+  harness.triggerMutations(mixedBatch);
+  assert.equal(harness.pendingCaptureTimers(), 1, "an unrelated mutation in the same batch must still schedule capture");
 });
