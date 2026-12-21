@@ -1174,7 +1174,17 @@
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.origin !== location.origin) return;
     const data = event.data;
-    if (!data || data.channel !== CONFIG_CHANNEL || typeof data.enabled !== "boolean") return;
+    if (!data || data.channel !== CONFIG_CHANNEL || data.type !== "config" ||
+        !Number.isSafeInteger(data.requestId) || typeof data.enabled !== "boolean") return;
+
+    // Acknowledge the exact request so the isolated-world script can stop
+    // retrying. This also confirms a disabled preference without starting VAFT.
+    window.postMessage({
+      channel: CONFIG_CHANNEL,
+      type: "ack",
+      requestId: data.requestId
+    }, location.origin);
+
     if (data.enabled) startVaft();
   }, false);
 })();
