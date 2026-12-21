@@ -214,7 +214,7 @@
   function parseList(value, maxItems = 100, maxLength = 70) {
     return [...new Set(String(value || "")
       .split(/[\n,;]+/)
-      .map((part) => part.trim().toLocaleLowerCase())
+      .map((part) => part.trim().toLowerCase())
       .filter((part) => part && part.length <= maxLength))].slice(0, maxItems);
   }
 
@@ -966,12 +966,12 @@
 
   function getMessageUser(message) {
     const target = message.querySelector('[data-a-target="chat-message-username"], [data-test-selector="chat-message-username"]');
-    return (target?.textContent || message.getAttribute("data-a-user") || "").trim().replace(/:$/, "").toLocaleLowerCase();
+    return (target?.textContent || message.getAttribute("data-a-user") || "").trim().replace(/:$/, "").toLowerCase();
   }
 
   function getMessageText(message) {
     const target = message.querySelector('[data-a-target="chat-message-text"], [data-test-selector="chat-message-text"]');
-    return (target?.textContent || message.textContent || "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+    return (target?.textContent || message.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
   function processChatMessage(message) {
