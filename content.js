@@ -50,10 +50,57 @@
   const RECOVERY_GRACE_MS = 14000;
 
   const ADBLOCK_CONFIG_CHANNEL = "twitch-tuner:adblock-config:v1";
-  function sendAdBlockConfig(enabled) {
-    try { window.postMessage({ channel: ADBLOCK_CONFIG_CHANNEL, enabled: Boolean(enabled) }, location.origin); }
-    catch (_) {}
+  const ADBLOCK_CONFIG_RETRY_MS = 120;
+  const ADBLOCK_CONFIG_MAX_ATTEMPTS = 18;
+  let adBlockConfigSequence = 0;
+  let pendingAdBlockConfig = null;
+  let adBlockConfigTimer = 0;
+
+  function dispatchAdBlockConfig() {
+    const pending = pendingAdBlockConfig;
+    if (!pending) return;
+    pending.attempts += 1;
+    try {
+      window.postMessage({
+        channel: ADBLOCK_CONFIG_CHANNEL,
+        type: "config",
+        requestId: pending.requestId,
+        enabled: pending.enabled
+      }, location.origin);
+    } catch (_) {}
+
+    if (pending.attempts >= ADBLOCK_CONFIG_MAX_ATTEMPTS) {
+      if (pendingAdBlockConfig === pending) pendingAdBlockConfig = null;
+      adBlockConfigTimer = 0;
+      return;
+    }
+    adBlockConfigTimer = window.setTimeout(() => {
+      adBlockConfigTimer = 0;
+      if (pendingAdBlockConfig === pending) dispatchAdBlockConfig();
+    }, ADBLOCK_CONFIG_RETRY_MS);
   }
+
+  function sendAdBlockConfig(enabled) {
+    if (adBlockConfigTimer) window.clearTimeout(adBlockConfigTimer);
+    adBlockConfigTimer = 0;
+    pendingAdBlockConfig = {
+      requestId: ++adBlockConfigSequence,
+      enabled: Boolean(enabled),
+      attempts: 0
+    };
+    dispatchAdBlockConfig();
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const data = event.data;
+    const pending = pendingAdBlockConfig;
+    if (!pending || !data || data.channel !== ADBLOCK_CONFIG_CHANNEL ||
+        data.type !== "ack" || data.requestId !== pending.requestId) return;
+    pendingAdBlockConfig = null;
+    if (adBlockConfigTimer) window.clearTimeout(adBlockConfigTimer);
+    adBlockConfigTimer = 0;
+  });
   // Send the preference before Twitch creates its page-world player worker.
   try {
     chrome.storage.local.get(["enabled", "blockTwitchAds"], (stored) => {
