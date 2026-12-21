@@ -103,6 +103,17 @@ test("turning off Twitch ad blocking is persisted by the popup save queue", asyn
   vm.runInContext(settingsSource + "\n" + saveSource, context, { filename: "popup-settings.js" });
 
   const currentSettings = vm.runInContext("getControlsSettings()", context);
+  const checkboxDeclaration = popupSource.match(/const CHECKBOX_IDS = \[([\s\S]*?)\];/);
+  assert.ok(checkboxDeclaration, "popup checkbox registry should exist");
+  const checkboxIds = vm.runInNewContext("[" + checkboxDeclaration[1] + "]");
+  for (const id of checkboxIds) {
+    if (id === "disableChat") {
+      assert.ok("hideChat" in currentSettings && "blockChat" in currentSettings,
+        "disableChat must be mapped to hideChat and blockChat");
+    } else {
+      assert.ok(id in currentSettings, "checkbox " + id + " must be included in the persisted settings snapshot");
+    }
+  }
   assert.equal(currentSettings.blockTwitchAds, false);
 
   const savePromise = vm.runInContext("queueSave(); saveQueue", context);
