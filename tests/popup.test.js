@@ -128,6 +128,8 @@ test("turning off Twitch ad blocking is persisted by the popup save queue", asyn
 test("settings backup restores allowed Streams Charts refresh intervals", () => {
   const defaults = {
     enabled: true,
+    hideChat: false,
+    blockChat: false,
     blockTwitchAds: true,
     chatFontSize: 13,
     streamsChartsRefreshMinutes: 360,
