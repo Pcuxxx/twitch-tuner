@@ -171,6 +171,97 @@
     } catch (error) { console.warn("Twitch Tuner: не удалось сохранить кеш эмотов.",error); }
   }
 
+  function sameCacheRecord(left, right) {
+    if (left === right) return true;
+    if (!left || !right || Number(left.fetchedAt) !== Number(right.fetchedAt) ||
+        left.complete !== right.complete || Number(left.retryAt) !== Number(right.retryAt)) return false;
+    const a = Array.isArray(left.emotes) ? left.emotes : [];
+    const b = Array.isArray(right.emotes) ? right.emotes : [];
+    if (a.length !== b.length) return false;
+    for (let index = 0; index < a.length; index += 1) {
+      const first = a[index], second = b[index];
+      if (first?.key !== second?.key || first?.id !== second?.id ||
+          first?.name !== second?.name || first?.provider !== second?.provider ||
+          first?.url !== second?.url || Boolean(first?.animated) !== Boolean(second?.animated)) return false;
+    }
+    return true;
+  }
+
+  function shouldAdoptCacheRecord(incoming, current) {
+    if (!incoming || typeof incoming !== "object") return false;
+    if (!current || typeof current !== "object") return true;
+    const incomingAt = Number(incoming.fetchedAt) || 0;
+    const currentAt = Number(current.fetchedAt) || 0;
+    return incomingAt > currentAt || (incomingAt === currentAt && !sameCacheRecord(incoming, current));
+  }
+
+  function mergeSharedCache(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    let changed = false;
+    let rebuild = false;
+
+    if (shouldAdoptCacheRecord(raw.global, state.cache.global)) {
+      state.cache.global = raw.global;
+      changed = true;
+      if (cacheIsFresh(raw.global)) {
+        state.global = readCache(raw.global.emotes, "global");
+        rebuild = true;
+      }
+    }
+
+    const incomingChannels = raw.channels && typeof raw.channels === "object" && !Array.isArray(raw.channels)
+      ? raw.channels : {};
+    for (const [rawName, record] of Object.entries(incomingChannels).slice(0, 100)) {
+      const name = channelName(rawName);
+      if (!name || !record || typeof record !== "object") continue;
+      if (!shouldAdoptCacheRecord(record, state.cache.channels?.[name])) continue;
+      state.cache.channels[name] = record;
+      changed = true;
+      if (name === state.channel && cacheIsFresh(record)) {
+        state.channelEmotes = readCache(record.emotes, "channel");
+        rebuild = true;
+      }
+    }
+
+    const incomingIds = raw.twitchIds && typeof raw.twitchIds === "object" && !Array.isArray(raw.twitchIds)
+      ? raw.twitchIds : {};
+    for (const [rawName, record] of Object.entries(incomingIds).slice(0, 200)) {
+      const name = channelName(rawName);
+      const id = String(record?.id || "");
+      const fetchedAt = Number(record?.fetchedAt);
+      if (!name || !/^\\d{3,20}$/.test(id) || !Number.isFinite(fetchedAt)) continue;
+      const current = state.cache.twitchIds?.[name];
+      if (!current || fetchedAt > Number(current.fetchedAt)) {
+        state.cache.twitchIds[name] = { id, fetchedAt };
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+    const channelKeys = Object.keys(state.cache.channels || {})
+      .sort((a, b) => Number(state.cache.channels[b]?.fetchedAt || 0) - Number(state.cache.channels[a]?.fetchedAt || 0))
+      .slice(0, MAX_CHANNEL_CACHES);
+    state.cache.channels = Object.fromEntries(channelKeys.map((key) => [key, state.cache.channels[key]]));
+    const idKeys = Object.keys(state.cache.twitchIds || {})
+      .sort((a, b) => Number(state.cache.twitchIds[b]?.fetchedAt || 0) - Number(state.cache.twitchIds[a]?.fetchedAt || 0))
+      .slice(0, 100);
+    state.cache.twitchIds = Object.fromEntries(idKeys.map((key) => [key, state.cache.twitchIds[key]]));
+
+    if (rebuild && state.enabled && state.initialized) rebuildIndex();
+    if (state.enabled) schedulePartialCacheRetry();
+  }
+
+  let cacheStorageListenerAttached = false;
+  function attachCacheStorageListener() {
+    if (cacheStorageListenerAttached || !chrome.storage?.onChanged?.addListener) return;
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local") return;
+      const incoming = changes?.[CACHE_KEY]?.newValue;
+      if (incoming) mergeSharedCache(incoming);
+    });
+    cacheStorageListenerAttached = true;
+  }
+
   async function loadGlobal() {
     if (state.globalRequest) return state.globalRequest;
     const cached = state.cache.global;
@@ -420,14 +511,19 @@
   }
   async function initialize(enabled=true) {
     state.enabled=Boolean(enabled);if(!state.enabled)return;
-    if(state.initialized){loadGlobal();syncChannel();schedulePartialCacheRetry();return;}
+    attachCacheStorageListener();
+    if(state.initialized){
+      try {
+        const stored = await chrome.storage.local.get(CACHE_KEY);
+        if (stored[CACHE_KEY]) mergeSharedCache(stored[CACHE_KEY]);
+      } catch (_) {}
+      if(!state.enabled)return;
+      loadGlobal();syncChannel();schedulePartialCacheRetry();return;
+    }
     state.initialized=true;
     try{
       const stored=await chrome.storage.local.get(CACHE_KEY),cache=stored[CACHE_KEY];
-      if(cache&&typeof cache==="object")state.cache={
-        global:cache.global||null,channels:cache.channels&&typeof cache.channels==="object"?cache.channels:{},
-        twitchIds:cache.twitchIds&&typeof cache.twitchIds==="object"?cache.twitchIds:{}
-      };
+      if(cache&&typeof cache==="object")mergeSharedCache(cache);
     }catch(_){}
     if(!state.enabled)return;
     if(cacheIsFresh(state.cache.global))state.global=readCache(state.cache.global.emotes,"global");
