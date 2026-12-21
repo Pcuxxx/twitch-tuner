@@ -30,6 +30,8 @@ test("custom emote hover transitions are disabled for reduced motion", () => {
   const source = readCss("styles.css");
   const mediaIndex = source.lastIndexOf("@media (prefers-reduced-motion: reduce)");
   const reducedMotionRules = source.slice(mediaIndex);
-  assert.ok(reducedMotionRules.includes(".tt-custom-emote"));
+  for (const selector of [".tt-custom-emote", "#tt-chat-paused-placeholder .tt-chat-paused-enable", "#tt-viewer-sources .tt-viewer-source"]) {
+    assert.ok(reducedMotionRules.includes(selector), "missing reduced-motion rule for " + selector);
+  }
   assert.ok(reducedMotionRules.includes("transition: none !important"));
 });
