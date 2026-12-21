@@ -731,11 +731,34 @@
     setStatus("Локальные данные обновлены.");
   }
 
+  const RADAR_SEARCH_DEBOUNCE_MS = 100;
+  let radarSearchTimer = 0;
+  let radarSearchComposing = false;
+
+  function scheduleRadarSearchRender() {
+    if (radarSearchComposing) return;
+    if (radarSearchTimer) window.clearTimeout(radarSearchTimer);
+    radarSearchTimer = window.setTimeout(() => {
+      radarSearchTimer = 0;
+      renderRadar();
+    }, RADAR_SEARCH_DEBOUNCE_MS);
+  }
+
   function bindEvents() {
     document.querySelectorAll(".nav-button").forEach((button) => {
       button.addEventListener("click", () => setPanel(button.dataset.panel));
     });
-    byId("radarSearch").addEventListener("input", renderRadar);
+    const radarSearch = byId("radarSearch");
+    radarSearch.addEventListener("input", scheduleRadarSearchRender);
+    radarSearch.addEventListener("compositionstart", () => {
+      radarSearchComposing = true;
+      if (radarSearchTimer) window.clearTimeout(radarSearchTimer);
+      radarSearchTimer = 0;
+    });
+    radarSearch.addEventListener("compositionend", () => {
+      radarSearchComposing = false;
+      scheduleRadarSearchRender();
+    });
     byId("radarSort").addEventListener("change", renderRadar);
     byId("refreshData").addEventListener("click", refreshData);
     byId("addChannel").addEventListener("click", addChannel);
