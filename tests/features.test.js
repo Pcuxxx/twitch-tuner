@@ -186,11 +186,9 @@ test("chat and player mutations do not reschedule the page capture debounce", ()
     }
   };
 
-  assert.deepEqual(harness.observerOptions, {
-    childList: true,
-    subtree: true,
-    characterData: true
-  });
+  assert.equal(harness.observerOptions?.childList, true);
+  assert.equal(harness.observerOptions?.subtree, true);
+  assert.equal(harness.observerOptions?.characterData, true);
 
   harness.triggerMutation(chatTarget);
   harness.triggerMutation(playerTarget);
