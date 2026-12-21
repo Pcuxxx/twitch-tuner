@@ -241,6 +241,11 @@ function sanitizeImportedSettings(input) {
 
     if (key === "chatFontSize" && Number.isFinite(value)) {
       clean.chatFontSize = Math.min(18, Math.max(11, Math.round(value)));
+      continue;
+    }
+
+    if (key === "streamsChartsRefreshMinutes" && [360, 720, 1440].includes(value)) {
+      clean.streamsChartsRefreshMinutes = value;
     }
   }
 
@@ -299,6 +304,7 @@ function getControlsSettings() {
     autoReloadOnFreeze: $("autoReloadOnFreeze").checked,
     quality: $("quality").value,
     autoQualityGuard: $("autoQualityGuard").checked,
+    blockTwitchAds: $("blockTwitchAds").checked,
     hiddenChannels: $("hiddenChannels").value.slice(0, 2500),
     chatCompact: $("chatCompact").checked,
     chatFontSize: Number($("chatFontSize").value),
