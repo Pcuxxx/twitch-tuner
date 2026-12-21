@@ -165,3 +165,65 @@ test("settings backup restores allowed Streams Charts refresh intervals", () => 
   });
   assert.equal(stringValue.streamsChartsRefreshMinutes, 360);
 });
+
+
+test("export flushes a pending debounced text setting before reading storage", async () => {
+  const controls = makeControls({ blockTwitchAds: true });
+  controls.mutedWords.value = "freshly typed filter";
+  const savedPatches = [];
+  const clearedTimers = [];
+  const defaultSettings = {
+    enabled: true, hideChat: false, blockChat: false, hideSidebar: false,
+    hideRecommendations: false, hideCategories: false, disablePreviews: true,
+    reduceAnimations: true, pauseWhenHidden: false, freezeProtection: true,
+    autoReloadOnFreeze: false, quality: "auto", autoQualityGuard: false,
+    blockTwitchAds: true, hiddenChannels: "", chatCompact: false, chatFontSize: 13,
+    chatHideBadges: false, chatHideAvatars: false, mutedUsers: "", highlightedUsers: "",
+    mutedWords: "", highlightedWords: "", hideRepeatedMessages: false,
+    viewerComparisonEnabled: true, streamsChartsClientId: "", streamschartsToken: "",
+    streamsChartsRefreshMinutes: 360
+  };
+  const context = vm.createContext({
+    $: (id) => {
+      if (!controls[id]) throw new Error("Unexpected control: " + id);
+      return controls[id];
+    },
+    window: {
+      clearTimeout(id) { if (id) clearedTimers.push(id); },
+      setTimeout() { return 900; }
+    },
+    chrome: { storage: { local: { async set(patch) { savedPatches.push({ ...patch }); } } } },
+    lastSavedSettings: { ...defaultSettings },
+    saveQueue: Promise.resolve(),
+    textSaveTimer: 73,
+    saveStateTimer: 0,
+    broadcastSettings: async () => {},
+    updateMasterState() {}
+  });
+
+  const settingsSource = extractFunction(
+    popupSource,
+    "function getControlsSettings() {",
+    "\nfunction updateMasterState"
+  );
+  const saveSource = extractFunction(
+    popupSource,
+    "function queueSave(",
+    "\nfunction setTab"
+  );
+  const flushSource = extractFunction(
+    popupSource,
+    "async function flushPendingSettingsSave() {",
+    "\nasync function exportSettingsBackup"
+  );
+  vm.runInContext(settingsSource + "\n" + saveSource + "\n" + flushSource, context, {
+    filename: "popup-export-flush.js"
+  });
+
+  await vm.runInContext("flushPendingSettingsSave()", context);
+
+  assert.ok(clearedTimers.includes(73), "pending debounce timer should be cancelled before export");
+  assert.equal(vm.runInContext("textSaveTimer", context), 0);
+  assert.equal(savedPatches.length, 1);
+  assert.equal(savedPatches[0].mutedWords, "freshly typed filter");
+});
