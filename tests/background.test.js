@@ -330,3 +330,55 @@ test("slow browser notifications do not block observation saves from another Twi
     "second tab save must complete before the pending browser notification resolves");
   assert.ok(harness.state.tt_observations_v1.some((item) => item.channel === "beta"));
 });
+
+
+test("out-of-order channel observations cannot replace newer samples or roll back status", async () => {
+  const now = Date.now();
+  const newerCapturedAt = now - 1000;
+  const staleCapturedAt = now - 2000;
+  const newerSample = {
+    ...sample("alpha"),
+    capturedAt: newerCapturedAt,
+    title: "Most recent snapshot",
+    isLive: false,
+    statusKnown: true,
+    viewerCount: 77
+  };
+  const newerStatus = {
+    isLive: false,
+    viewerCount: 77,
+    category: "Just Chatting",
+    updatedAt: newerCapturedAt
+  };
+  const harness = createBackgroundHarness({
+    initialState: {
+      tt_workspace_v1: {
+        channels: [{ name: "alpha", note: "", group: "", viewerThreshold: 0, notify: true, addedAt: 1 }],
+        multiviewChannels: [],
+        notificationsEnabled: true
+      },
+      tt_observations_v1: [newerSample],
+      tt_channel_status_v1: { alpha: newerStatus }
+    }
+  });
+
+  const result = await harness.send({
+    type: "TT_SAVE_OBSERVATIONS",
+    samples: [{
+      ...sample("alpha"),
+      capturedAt: staleCapturedAt,
+      title: "Delayed old snapshot",
+      isLive: true,
+      statusKnown: true,
+      viewerCount: 999
+    }]
+  });
+
+  assert.equal(result?.ok, true);
+  assert.equal(harness.state.tt_observations_v1.length, 1);
+  assert.equal(harness.state.tt_observations_v1[0].capturedAt, newerCapturedAt);
+  assert.equal(harness.state.tt_observations_v1[0].title, "Most recent snapshot");
+  assert.deepEqual(harness.state.tt_channel_status_v1.alpha, newerStatus);
+  assert.equal(harness.notificationCalls.length, 0,
+    "a delayed stale live snapshot must not trigger a false live notification");
+});
