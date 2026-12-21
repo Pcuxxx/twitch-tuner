@@ -65,16 +65,18 @@ function createDirectoryHarness(cardCount = 10) {
   };
 
   const timers = [];
+  const setTimer = (callback, delay = 0) => {
+    const timer = { callback, delay, cleared: false, executed: false };
+    timers.push(timer);
+    return timers.length;
+  };
+  const clearTimer = (id) => {
+    const timer = timers[id - 1];
+    if (timer) timer.cleared = true;
+  };
   const window = {
-    setTimeout(callback, delay = 0) {
-      const timer = { callback, delay, cleared: false, executed: false };
-      timers.push(timer);
-      return timers.length;
-    },
-    clearTimeout(id) {
-      const timer = timers[id - 1];
-      if (timer) timer.cleared = true;
-    },
+    setTimeout: setTimer,
+    clearTimeout: clearTimer,
     addEventListener() {}
   };
 
@@ -120,7 +122,7 @@ function createDirectoryHarness(cardCount = 10) {
     Promise,
     MutationObserver: FakeMutationObserver,
     console: { warn() {}, error() {}, log() {} },
-    clearTimeout
+    clearTimeout: clearTimer
   }, { filename: "features.js" });
 
   const captureTimer = timers.find((timer) => timer.delay === 1800);
