@@ -974,6 +974,21 @@
     return (target?.textContent || message.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
+  function rememberRecentChatMessage(key, now = Date.now()) {
+    const last = recentChatMessages.get(key) || 0;
+    // Map.set() does not refresh insertion order. Move a repeated key to the
+    // end so size-based pruning removes genuinely least-recently-used entries.
+    recentChatMessages.delete(key);
+    recentChatMessages.set(key, now);
+    if (recentChatMessages.size > 200) {
+      for (const [entry, timestamp] of recentChatMessages) {
+        if (now - timestamp > 20000 || recentChatMessages.size > 180) recentChatMessages.delete(entry);
+        if (recentChatMessages.size <= 180) break;
+      }
+    }
+    return last;
+  }
+
   function processChatMessage(message) {
     if (!(message instanceof HTMLElement) || !message.matches(MESSAGE_SELECTOR)) return;
     const user = getMessageUser(message);
@@ -998,15 +1013,8 @@
     if (settings.hideRepeatedMessages && user && text) {
       const key = `${user}\u0000${text}`;
       const now = Date.now();
-      const last = recentChatMessages.get(key) || 0;
-      recentChatMessages.set(key, now);
+      const last = rememberRecentChatMessage(key, now);
       if (now - last < 10000) message.classList.add("tt-chat-filtered");
-      if (recentChatMessages.size > 200) {
-        for (const [entry, timestamp] of recentChatMessages) {
-          if (now - timestamp > 20000 || recentChatMessages.size > 180) recentChatMessages.delete(entry);
-          if (recentChatMessages.size <= 180) break;
-        }
-      }
     }
     window.TwitchTunerEmotes?.renderMessage(message);
   }
