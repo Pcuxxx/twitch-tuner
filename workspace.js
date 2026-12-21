@@ -292,21 +292,43 @@
       items.push(sample);
       groups.set(key, items);
     }
-    return [...groups.entries()].map(([key, items]) => ({
-      key,
-      items: [...items].sort((a, b) => a.capturedAt - b.capturedAt),
-      latest: [...items].sort((a, b) => b.capturedAt - a.capturedAt)[0]
-    }));
+    return [...groups.entries()].map(([key, items]) => {
+      // Sort once for chronological history; find the latest sample in a
+      // linear pass instead of allocating and sorting a second copy.
+      let latest = items[0] || null;
+      for (let index = 1; index < items.length; index += 1) {
+        if (items[index].capturedAt > latest.capturedAt) latest = items[index];
+      }
+      return {
+        key,
+        items: [...items].sort((a, b) => a.capturedAt - b.capturedAt),
+        latest
+      };
+    });
   }
 
   function growthFor(items, latest) {
-    const previous = [...items].reverse().find((item) =>
-      item.capturedAt < latest.capturedAt - 60000 && Number.isFinite(item.viewerCount)
-    );
+    let previous = null;
+    const cutoff = latest.capturedAt - 60000;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item.capturedAt < cutoff && Number.isFinite(item.viewerCount)) {
+        previous = item;
+        break;
+      }
+    }
     if (!previous || !Number.isFinite(latest.viewerCount)) return null;
     const difference = latest.viewerCount - previous.viewerCount;
     const percent = previous.viewerCount > 0 ? (difference / previous.viewerCount) * 100 : null;
     return { difference, percent, previousAt: previous.capturedAt };
+  }
+
+  function previousKnownStatus(items, latestTimestamp) {
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item.capturedAt < latestTimestamp && item.statusKnown) return item;
+    }
+    return null;
   }
 
   function makeDataCard(title, meta, value, sub, growthClass = "") {
@@ -347,9 +369,7 @@
         growthText = sign + formatNumber(row.growth.difference) + " зрителей" + percent;
         growthClass = row.growth.difference > 0 ? "growth-up" : row.growth.difference < 0 ? "growth-down" : "";
       }
-      const previousStatus = [...row.items].reverse().find((item) =>
-        item.capturedAt < latest.capturedAt && item.statusKnown
-      );
+      const previousStatus = previousKnownStatus(row.items, latest.capturedAt);
       const recentlyStarted = Boolean(latest.isLive && previousStatus && previousStatus.isLive === false &&
         latest.capturedAt - previousStatus.capturedAt <= 24 * 60 * 60 * 1000);
       const meta = [latest.title || "Название не получено", latest.category || "",

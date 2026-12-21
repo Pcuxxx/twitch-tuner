@@ -273,3 +273,50 @@ test("external channel status changes preserve an unsaved note input", async () 
   assert.equal(card.children[2].children[1], noteInput);
   assert.equal(noteInput.value, "text still being typed");
 });
+
+
+test("workspace groups samples with one sort and preserves latest, growth and status semantics", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "workspace.js"), "utf8");
+  const start = source.indexOf("  function groupLatest(type) {");
+  const end = source.indexOf("\n  function makeDataCard", start);
+  assert.notEqual(start, -1, "workspace grouping helpers must exist");
+  assert.notEqual(end, -1, "workspace grouping helpers must end before card rendering");
+
+  const state = {
+    samples: [
+      { type: "channel", key: "alice", channel: "alice", capturedAt: 100000, viewerCount: 100, statusKnown: true, isLive: false },
+      { type: "channel", key: "alice", channel: "alice", capturedAt: 130000, viewerCount: 120, statusKnown: true, isLive: false },
+      { type: "category", key: "just-chatting", capturedAt: 150000, sampleViewerCount: 50 },
+      { type: "channel", key: "bob", channel: "bob", capturedAt: 160000, viewerCount: 40, statusKnown: false },
+      { type: "channel", key: "alice", channel: "alice", capturedAt: 200000, viewerCount: 150, statusKnown: true, isLive: true },
+      { type: "channel", key: "alice", channel: "alice", capturedAt: 200000, viewerCount: 999, statusKnown: false, isLive: true }
+    ]
+  };
+  const context = vm.createContext({ state, Number, Map });
+  vm.runInContext(
+    'let sortCount = 0; const originalSort = Array.prototype.sort; ' +
+      'Array.prototype.sort = function (...args) { sortCount += 1; return originalSort.apply(this, args); }; ' +
+      'this.getSortCount = () => sortCount;',
+    context
+  );
+  vm.runInContext(
+    source.slice(start, end) +
+      "\nthis.groupLatest = groupLatest; this.growthFor = growthFor; this.previousKnownStatus = previousKnownStatus;",
+    context,
+    { filename: "workspace-aggregation.js" }
+  );
+
+  const groups = context.groupLatest("channel");
+  assert.equal(context.getSortCount(), 2, "each channel should need exactly one chronological sort");
+  assert.deepEqual(Array.from(groups, (group) => group.key), ["alice", "bob"]);
+
+  const alice = groups[0];
+  assert.deepEqual(Array.from(alice.items, (item) => item.capturedAt), [100000, 130000, 200000, 200000]);
+  assert.equal(alice.latest.viewerCount, 150, "equal timestamps must keep the first latest sample, as before");
+  assert.deepEqual(
+    { ...context.growthFor(alice.items, alice.latest) },
+    { difference: 30, percent: 25, previousAt: 130000 }
+  );
+  assert.equal(context.previousKnownStatus(alice.items, alice.latest.capturedAt).isLive, false);
+  assert.equal(context.previousKnownStatus(groups[1].items, groups[1].latest.capturedAt), null);
+});
