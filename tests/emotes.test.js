@@ -66,6 +66,13 @@ function createEmoteHarness() {
     runtime: {
       lastError: undefined,
       sendMessage(message, callback) {
+        if (message?.type === "TT_SAVE_EMOTE_CACHE") {
+          setTimeout(() => {
+            storage.tt_emote_engine_cache_v1 = structuredClone(message.cache);
+            callback({ ok: true });
+          }, 2);
+          return;
+        }
         if (message?.type !== "TT_FETCH_EMOTE_JSON") {
           callback({ ok: false, message: "unexpected message" });
           return;
