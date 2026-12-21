@@ -54,6 +54,14 @@ function createDirectoryHarness(cardCount = 10) {
     }
   };
 
+  const documentListeners = new Map();
+  const windowListeners = new Map();
+  const location = {
+    pathname: "/directory/games",
+    origin: "https://www.twitch.tv",
+    hostname: "www.twitch.tv",
+    href: "https://www.twitch.tv/directory/games"
+  };
   const document = {
     readyState: "complete",
     body: root,
@@ -61,7 +69,11 @@ function createDirectoryHarness(cardCount = 10) {
     querySelector(selector) {
       return selector === "main" ? root : null;
     },
-    addEventListener() {}
+    addEventListener(type, callback) {
+      const current = documentListeners.get(type) || [];
+      current.push(callback);
+      documentListeners.set(type, current);
+    }
   };
 
   const timers = [];
@@ -77,7 +89,11 @@ function createDirectoryHarness(cardCount = 10) {
   const window = {
     setTimeout: setTimer,
     clearTimeout: clearTimer,
-    addEventListener() {}
+    addEventListener(type, callback) {
+      const current = windowListeners.get(type) || [];
+      current.push(callback);
+      windowListeners.set(type, current);
+    }
   };
 
   const mutationObservers = [];
@@ -108,12 +124,7 @@ function createDirectoryHarness(cardCount = 10) {
     chrome,
     document,
     window,
-    location: {
-      pathname: "/directory/games",
-      origin: "https://www.twitch.tv",
-      hostname: "www.twitch.tv",
-      href: "https://www.twitch.tv/directory/games"
-    },
+    location,
     URL,
     URLSearchParams,
     Date,
@@ -136,6 +147,24 @@ function createDirectoryHarness(cardCount = 10) {
     get samples() { return capturedSamples; },
     get observerOptions() {
       return mutationObservers[0]?.options || null;
+    },
+    get observerCount() { return mutationObservers.length; },
+    observerDisconnected(index) { return Boolean(mutationObservers[index]?.disconnected); },
+    triggerDocumentClick(href) {
+      const anchor = { getAttribute(name) { return name === "href" ? href : ""; } };
+      for (const callback of documentListeners.get("click") || []) {
+        callback({ target: { closest() { return anchor; } } });
+      }
+    },
+    setPath(pathname) {
+      location.pathname = pathname;
+      location.href = "https://www.twitch.tv" + pathname;
+    },
+    runNextTimer(delay) {
+      const timer = timers.find((item) => item.delay === delay && !item.cleared && !item.executed);
+      assert.ok(timer, "expected pending timer with delay " + delay);
+      timer.executed = true;
+      timer.callback();
     },
     triggerMutation(target, type = "childList") {
       mutationObservers[0]?.callback([{ type, target, addedNodes: [] }]);
@@ -218,4 +247,19 @@ test("chat and player mutations do not reschedule the page capture debounce", ()
   ];
   harness.triggerMutations(mixedBatch);
   assert.equal(harness.pendingCaptureTimers(), 1, "an unrelated mutation in the same batch must still schedule capture");
+});
+
+
+test("brief page observer rebinds after quick Twitch SPA navigation", () => {
+  const harness = createDirectoryHarness(1);
+  assert.equal(harness.observerCount, 1);
+  assert.equal(harness.observerDisconnected(0), false);
+
+  harness.triggerDocumentClick("/streamer_one");
+  harness.setPath("/streamer_one");
+  harness.runNextTimer(700);
+
+  assert.equal(harness.observerCount, 2, "new route must receive a fresh observer");
+  assert.equal(harness.observerDisconnected(0), true, "previous route observer must be disconnected");
+  assert.equal(harness.observerDisconnected(1), false, "new route observer must stay active");
 });

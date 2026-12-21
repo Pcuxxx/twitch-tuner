@@ -395,6 +395,16 @@
 
   let captureTimer = 0;
   let pageObserver = null;
+  let pageObserverTimer = 0;
+
+  function stopPageObserver() {
+    if (pageObserverTimer) window.clearTimeout(pageObserverTimer);
+    pageObserverTimer = 0;
+    const observer = pageObserver;
+    pageObserver = null;
+    observer?.disconnect();
+  }
+
   function scheduleCapture(delay = 1800) {
     if (captureTimer) clearTimeout(captureTimer);
     captureTimer = window.setTimeout(() => {
@@ -411,21 +421,23 @@
   }
 
   function observePageBriefly() {
+    // Rebind on every route change. A previous observer may still be watching
+    // a detached or stale page root from the last SPA route.
+    stopPageObserver();
     const isDirectory = /^\/directory(?:\/|$)/i.test(location.pathname);
-    if ((!isDirectory && !channelFromPath()) || pageObserver || !document.body) return;
+    if ((!isDirectory && !channelFromPath()) || !document.body) return;
     const root = document.querySelector("main") || document.body;
-    let disconnected = false;
-    const stop = () => {
-      if (disconnected) return;
-      disconnected = true;
-      pageObserver?.disconnect();
-      pageObserver = null;
-    };
-    pageObserver = new MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       if (records.some(shouldCaptureMutation)) scheduleCapture(1800);
     });
-    pageObserver.observe(root, { childList: true, subtree: true, characterData: true });
-    window.setTimeout(stop, 14000);
+    pageObserver = observer;
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    pageObserverTimer = window.setTimeout(() => {
+      if (pageObserver !== observer) return;
+      pageObserver = null;
+      pageObserverTimer = 0;
+      observer.disconnect();
+    }, 14000);
   }
 
   document.addEventListener("click", (event) => {
