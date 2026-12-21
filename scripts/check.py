@@ -46,7 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
-        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js", "tests/features.test.js",
+        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js", "tests/features.test.js", "tests/popup.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
