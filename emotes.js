@@ -229,7 +229,7 @@
       const name = channelName(rawName);
       const id = String(record?.id || "");
       const fetchedAt = Number(record?.fetchedAt);
-      if (!name || !/^\\d{3,20}$/.test(id) || !Number.isFinite(fetchedAt)) continue;
+      if (!name || !/^\d{3,20}$/.test(id) || !Number.isFinite(fetchedAt)) continue;
       const current = state.cache.twitchIds?.[name];
       if (!current || fetchedAt > Number(current.fetchedAt)) {
         state.cache.twitchIds[name] = { id, fetchedAt };
