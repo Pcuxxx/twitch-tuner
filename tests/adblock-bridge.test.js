@@ -106,3 +106,15 @@ test("disabled adblock preference is acknowledged without starting VAFT", async 
 
   assert.equal(startCalls.count, 0);
 });
+
+
+test("bundled VAFT is pinned to the reviewed upstream release", () => {
+  const source = readSource("twitch-adblock.js");
+  assert.ok(source.includes("upstream release: v68.23.3"));
+  assert.ok(source.includes("upstream commit: 6931ee576ae0e7cf102cb74fc5068950ff08ad26"));
+  assert.ok(source.includes("ourTwitchAdSolutionsVersion = 138"));
+  assert.ok(source.includes("ourTwitchAdSolutionsVersionName = '68.23.3'"));
+  assert.ok(!source.includes("@updateURL"));
+  assert.ok(!source.includes("@downloadURL"));
+  assert.ok(!source.includes("@grant"));
+});
