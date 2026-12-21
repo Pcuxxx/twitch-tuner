@@ -1,7 +1,7 @@
 /*
  * Based on VAFT from TwitchAdSolutions, maintained by Helli24.
- * Upstream release: v68.23.3 (internal version 138).
- * Upstream commit: 6931ee576ae0e7cf102cb74fc5068950ff08ad26
+ * upstream release: v68.23.3 (internal version 138).
+ * upstream commit: 6931ee576ae0e7cf102cb74fc5068950ff08ad26
  * Source: https://github.com/Helli24/TwitchAdSolutions/tree/v68.23.3/vaft
  * Userscript metadata and automatic userscript updates are removed.
  * The engine starts only after Twitch Tuner's own setting is received.
