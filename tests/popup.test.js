@@ -128,6 +128,8 @@ test("turning off Twitch ad blocking is persisted by the popup save queue", asyn
 test("settings backup restores allowed Streams Charts refresh intervals", () => {
   const defaults = {
     enabled: true,
+    hideChat: false,
+    blockChat: false,
     blockTwitchAds: true,
     chatFontSize: 13,
     streamsChartsRefreshMinutes: 360,
@@ -164,6 +166,18 @@ test("settings backup restores allowed Streams Charts refresh intervals", () => 
     settings: { streamsChartsRefreshMinutes: "1440" }
   });
   assert.equal(stringValue.streamsChartsRefreshMinutes, 360);
+
+  const inconsistentChatSettings = context.sanitizeImportedSettings({
+    settings: { hideChat: true, blockChat: false }
+  });
+  assert.equal(inconsistentChatSettings.hideChat, false);
+  assert.equal(inconsistentChatSettings.blockChat, false);
+
+  const consistentChatSettings = context.sanitizeImportedSettings({
+    settings: { hideChat: true, blockChat: true }
+  });
+  assert.equal(consistentChatSettings.hideChat, true);
+  assert.equal(consistentChatSettings.blockChat, true);
 });
 
 
