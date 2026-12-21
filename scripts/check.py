@@ -46,7 +46,7 @@ def main() -> None:
         "background.js", "content.js", "page-bridge.js",
         "popup.html", "popup.js", "popup.css", "styles.css",
         "features.js", "features.css", "workspace.html", "workspace.js", "workspace.css", "emotes.js", "twitch-adblock.js", "THIRD_PARTY_NOTICES.md",
-        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/workspace.test.js", "tests/features.test.js", "tests/popup.test.js",
+        "tests/background.test.js", "tests/background-api.test.js", "tests/emotes.test.js", "tests/adblock-bridge.test.js", "tests/workspace.test.js", "tests/features.test.js", "tests/popup.test.js",
     ]
     required += list((manifest.get("background") or {}).values())
     for name in required:
@@ -133,6 +133,11 @@ def main() -> None:
         for script in (entry.get("js") or [])
     ):
         fail("VAFT должен загружаться в MAIN world")
+    adblock_js = (ROOT / "twitch-adblock.js").read_text(encoding="utf-8")
+    if "ADBLOCK_CONFIG_MAX_ATTEMPTS" not in content_js or 'data.type !== "ack"' not in content_js:
+        fail("Передача настроек блокировщика должна повторяться до подтверждения")
+    if 'data.type !== "config"' not in adblock_js or 'type: "ack"' not in adblock_js:
+        fail("Page-world блокировщик должен подтверждать получение настроек")
     if "TT_FETCH_EMOTE_JSON" not in (ROOT / "background.js").read_text(encoding="utf-8"):
         fail("Фоновый обработчик каталога эмотов не зарегистрирован")
 
