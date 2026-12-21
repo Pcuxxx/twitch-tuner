@@ -103,7 +103,7 @@ test("turning off Twitch ad blocking is persisted by the popup save queue", asyn
   vm.runInContext(settingsSource + "\n" + saveSource, context, { filename: "popup-settings.js" });
 
   const currentSettings = vm.runInContext("getControlsSettings()", context);
-  const checkboxDeclaration = popupSource.match(/const CHECKBOX_IDS = \[([\\s\\S]*?)\];/);
+  const checkboxDeclaration = popupSource.match(/const CHECKBOX_IDS = \[([\s\S]*?)\];/);
   assert.ok(checkboxDeclaration, "popup checkbox registry should exist");
   const checkboxIds = vm.runInNewContext("[" + checkboxDeclaration[1] + "]");
   for (const id of checkboxIds) {
