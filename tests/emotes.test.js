@@ -83,7 +83,13 @@ function createEmoteHarness() {
           callback({ ok: false, message: "unexpected message" });
           return;
         }
-        setTimeout(() => callback(responseFor(message.url)), 2);
+        setTimeout(() => {
+          try {
+            callback(responseFor(message.url));
+          } catch (error) {
+            callback({ ok: false, message: error.message });
+          }
+        }, 2);
       }
     },
     storage: {
