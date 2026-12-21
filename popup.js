@@ -175,11 +175,20 @@ function setTransferStatus(message, isError = false) {
   $("transferStatus").classList.toggle("is-error", isError);
 }
 
+async function flushPendingSettingsSave() {
+  if (textSaveTimer) {
+    window.clearTimeout(textSaveTimer);
+    textSaveTimer = 0;
+    queueSave();
+  }
+  await saveQueue;
+}
+
 async function exportSettingsBackup() {
   const button = $("exportSettings");
   button.disabled = true;
   try {
-    await saveQueue;
+    await flushPendingSettingsSave();
     const settings = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
     // API credentials stay in this browser profile and are never written to backup files.
     settings.streamsChartsClientId = "";
@@ -372,6 +381,7 @@ async function broadcastSettings(settings, syncChatRule = false) {
 
 function queueSave({ delayed = false } = {}) {
   window.clearTimeout(textSaveTimer);
+  textSaveTimer = 0;
   const run = () => {
     const next = getControlsSettings();
     saveQueue = saveQueue.then(async () => {
@@ -402,7 +412,10 @@ function queueSave({ delayed = false } = {}) {
   };
   if (delayed) {
     $("saveState").textContent = "Изменения…";
-    textSaveTimer = window.setTimeout(run, 260);
+    textSaveTimer = window.setTimeout(() => {
+      textSaveTimer = 0;
+      run();
+    }, 260);
   } else {
     run();
   }
