@@ -10,6 +10,8 @@ function createEmoteHarness() {
   let now = 1_800_000_000_000;
   const calls = new Map();
   const storage = {};
+  const storageChangeListeners = [];
+  const location = { pathname: "/" };
   const timers = new Map();
   let nextTimerId = 1;
   let bttvFailuresRemaining = 1;
@@ -68,7 +70,11 @@ function createEmoteHarness() {
       sendMessage(message, callback) {
         if (message?.type === "TT_SAVE_EMOTE_CACHE") {
           setTimeout(() => {
-            storage.tt_emote_engine_cache_v1 = structuredClone(message.cache);
+            const key = "tt_emote_engine_cache_v1";
+            const oldValue = storage[key] === undefined ? undefined : structuredClone(storage[key]);
+            storage[key] = structuredClone(message.cache);
+            const changes = { [key]: { oldValue, newValue: structuredClone(storage[key]) } };
+            for (const listener of storageChangeListeners) listener(changes, "local");
             callback({ ok: true });
           }, 2);
           return;
@@ -77,10 +83,19 @@ function createEmoteHarness() {
           callback({ ok: false, message: "unexpected message" });
           return;
         }
-        setTimeout(() => callback(responseFor(message.url)), 2);
+        setTimeout(() => {
+          try {
+            callback(responseFor(message.url));
+          } catch (error) {
+            callback({ ok: false, message: error.message });
+          }
+        }, 2);
       }
     },
     storage: {
+      onChanged: {
+        addListener(listener) { storageChangeListeners.push(listener); }
+      },
       local: {
         async get(key) {
           return storage[key] === undefined ? {} : { [key]: structuredClone(storage[key]) };
@@ -106,7 +121,7 @@ function createEmoteHarness() {
     chrome,
     document,
     window,
-    location: { pathname: "/" },
+    location,
     Date: FakeDate,
     Event,
     setTimeout,
@@ -130,6 +145,14 @@ function createEmoteHarness() {
     api: window.TwitchTunerEmotes,
     storage,
     calls,
+    setPath(pathname) { location.pathname = pathname; },
+    notifyStorageChanged(cache) {
+      const key = "tt_emote_engine_cache_v1";
+      const oldValue = storage[key] === undefined ? undefined : structuredClone(storage[key]);
+      storage[key] = structuredClone(cache);
+      const changes = { [key]: { oldValue, newValue: structuredClone(storage[key]) } };
+      for (const listener of storageChangeListeners) listener(changes, "local");
+    },
     async advance(ms) {
       now += ms;
       while (true) {
@@ -322,4 +345,40 @@ test("late channel emote response is cached without replacing the active channel
   assert.deepEqual(Array.from(state.channelEmotes, (item) => item.name), ["BobEmote"]);
   assert.equal(state.cache.channels.alice.emotes[0].name, "AliceEmote");
   assert.equal(state.cache.channels.bob.emotes[0].name, "BobEmote");
+});
+
+
+test("emote tabs consume fresh channel cache updates from other tabs without refetching", async () => {
+  const harness = createEmoteHarness();
+  await harness.api.initialize(true);
+  await harness.waitFor(
+    () => Boolean(harness.storage.tt_emote_engine_cache_v1?.global),
+    "global emote cache was not written"
+  );
+
+  const before = Object.fromEntries(harness.calls);
+  const externalCache = structuredClone(harness.storage.tt_emote_engine_cache_v1);
+  const fetchedAt = externalCache.global.fetchedAt + 1;
+  externalCache.channels.alice = {
+    fetchedAt,
+    complete: true,
+    retryAt: fetchedAt + 6 * 60 * 60 * 1000,
+    emotes: [{
+      key: "ffz:alice",
+      id: "33",
+      name: "AliceFromOtherTab",
+      provider: "ffz",
+      url: "https://cdn.frankerfacez.com/emoticon/33/2",
+      animated: false,
+      scope: "channel"
+    }]
+  };
+  externalCache.twitchIds.alice = { id: "123456", fetchedAt };
+
+  harness.notifyStorageChanged(externalCache);
+  harness.setPath("/alice");
+  await harness.api.syncChannel();
+
+  assert.deepEqual(Object.fromEntries(harness.calls), before,
+    "a fresh cache entry shared by another tab should avoid all provider requests");
 });
