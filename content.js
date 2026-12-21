@@ -989,6 +989,11 @@
     return last;
   }
 
+  function recentChatMessageKey(channel, user, text) {
+    return String(channel || "").toLowerCase() + "\u0000" + user + "\u0000" + text;
+  }
+
+
   function processChatMessage(message) {
     if (!(message instanceof HTMLElement) || !message.matches(MESSAGE_SELECTOR)) return;
     const user = getMessageUser(message);
@@ -1011,7 +1016,7 @@
       message.classList.add("tt-chat-highlighted");
     }
     if (settings.hideRepeatedMessages && user && text) {
-      const key = `${user}\u0000${text}`;
+      const key = recentChatMessageKey(getCurrentChannelLogin(), user, text);
       const now = Date.now();
       const last = rememberRecentChatMessage(key, now);
       if (now - last < 10000) message.classList.add("tt-chat-filtered");
