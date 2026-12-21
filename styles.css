@@ -298,3 +298,17 @@ html.tt-chat-filter-active .tt-chat-highlighted {
   white-space: nowrap !important;
   border: 0 !important;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  .tt-custom-emote,
+  .tt-custom-emote::before,
+  .tt-custom-emote::after,
+  #tt-chat-paused-placeholder .tt-chat-paused-enable,
+  #tt-viewer-sources .tt-viewer-source {
+    transition: none !important;
+  }
+}

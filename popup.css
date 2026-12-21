@@ -386,7 +386,7 @@ input[type="range"] { display: block; width: 100%; margin: 9px 0 0; accent-color
 
 button:disabled { opacity: .45; cursor: wait; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
 
