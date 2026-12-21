@@ -499,6 +499,117 @@ function fetchEmoteCatalogRequest(message) {
   return request;
 }
 
+const EMOTE_CACHE_STORAGE_KEY = "tt_emote_engine_cache_v1";
+const EMOTE_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const EMOTE_CACHE_MAX_CHANNELS = 6;
+const EMOTE_CACHE_MAX_TWITCH_IDS = 100;
+const EMOTE_CACHE_MAX_GLOBAL_EMOTES = 10500;
+const EMOTE_CACHE_MAX_CHANNEL_EMOTES = 1260;
+
+function normalizeEmoteCacheRecord(raw, scope) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const fetchedAt = Number(raw.fetchedAt);
+  const now = Date.now();
+  if (!Number.isFinite(fetchedAt) || fetchedAt < now - EMOTE_CACHE_MAX_AGE_MS || fetchedAt > now + 60000) {
+    return null;
+  }
+
+  const complete = raw.complete === true;
+  const retryAtValue = Number(raw.retryAt);
+  const defaultRetry = fetchedAt + (complete ? 6 * 60 * 60 * 1000 : 5 * 60 * 1000);
+  const retryAt = Number.isFinite(retryAtValue) && retryAtValue >= fetchedAt &&
+    retryAtValue <= fetchedAt + EMOTE_CACHE_MAX_AGE_MS ? retryAtValue : defaultRetry;
+  const maximum = scope === "global" ? EMOTE_CACHE_MAX_GLOBAL_EMOTES : EMOTE_CACHE_MAX_CHANNEL_EMOTES;
+  const emotes = [];
+  for (const item of (Array.isArray(raw.emotes) ? raw.emotes : []).slice(0, maximum)) {
+    if (!item || typeof item !== "object") continue;
+    const key = String(item.key || "");
+    const id = String(item.id || "");
+    const name = String(item.name || "").trim();
+    const provider = String(item.provider || "");
+    const url = String(item.url || "");
+    if (!key || key.length > 120 || !id || id.length > 100 ||
+        !/^[A-Za-z0-9_:!?-]{1,40}$/.test(name) || !/[A-Za-z0-9]/.test(name) ||
+        !["7tv", "bttv", "ffz"].includes(provider) ||
+        url.length > 2048 || !/^https:\/\//i.test(url)) continue;
+    emotes.push({ key, id, name, provider, url, animated: Boolean(item.animated), scope });
+  }
+  return { fetchedAt, complete, retryAt, emotes };
+}
+
+function normalizeEmoteCacheSnapshot(raw) {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const global = normalizeEmoteCacheRecord(source.global, "global");
+  const channels = {};
+  const channelSource = source.channels && typeof source.channels === "object" && !Array.isArray(source.channels)
+    ? source.channels : {};
+  for (const [rawName, record] of Object.entries(channelSource).slice(0, 100)) {
+    const name = String(rawName).trim().replace(/^@/, "").toLowerCase();
+    if (!/^[a-z0-9_]{2,25}$/.test(name)) continue;
+    const normalized = normalizeEmoteCacheRecord(record, "channel");
+    if (normalized) channels[name] = normalized;
+  }
+
+  const twitchIds = {};
+  const idSource = source.twitchIds && typeof source.twitchIds === "object" && !Array.isArray(source.twitchIds)
+    ? source.twitchIds : {};
+  for (const [rawName, rawRecord] of Object.entries(idSource).slice(0, 200)) {
+    const name = String(rawName).trim().replace(/^@/, "").toLowerCase();
+    const id = String(rawRecord?.id || "");
+    const fetchedAt = Number(rawRecord?.fetchedAt);
+    const now = Date.now();
+    if (!/^[a-z0-9_]{2,25}$/.test(name) || !/^\d{3,20}$/.test(id) ||
+        !Number.isFinite(fetchedAt) || fetchedAt < now - EMOTE_CACHE_MAX_AGE_MS || fetchedAt > now + 60000) continue;
+    twitchIds[name] = { id, fetchedAt };
+  }
+  return { global, channels, twitchIds };
+}
+
+function mergeEmoteCacheSnapshots(currentRaw, incomingRaw) {
+  const current = normalizeEmoteCacheSnapshot(currentRaw);
+  const incoming = normalizeEmoteCacheSnapshot(incomingRaw);
+  const global = !current.global || (incoming.global && incoming.global.fetchedAt >= current.global.fetchedAt)
+    ? incoming.global : current.global;
+
+  const channels = { ...current.channels };
+  for (const [name, record] of Object.entries(incoming.channels)) {
+    if (!channels[name] || record.fetchedAt >= channels[name].fetchedAt) channels[name] = record;
+  }
+  const channelNames = Object.keys(channels)
+    .sort((a, b) => channels[b].fetchedAt - channels[a].fetchedAt)
+    .slice(0, EMOTE_CACHE_MAX_CHANNELS);
+
+  const twitchIds = { ...current.twitchIds };
+  for (const [name, record] of Object.entries(incoming.twitchIds)) {
+    if (!twitchIds[name] || record.fetchedAt >= twitchIds[name].fetchedAt) twitchIds[name] = record;
+  }
+  const twitchNames = Object.keys(twitchIds)
+    .sort((a, b) => twitchIds[b].fetchedAt - twitchIds[a].fetchedAt)
+    .slice(0, EMOTE_CACHE_MAX_TWITCH_IDS);
+
+  return {
+    global,
+    channels: Object.fromEntries(channelNames.map((name) => [name, channels[name]])),
+    twitchIds: Object.fromEntries(twitchNames.map((name) => [name, twitchIds[name]]))
+  };
+}
+
+let emoteCacheWriteQueue = Promise.resolve();
+
+function enqueueEmoteCacheSave(incoming) {
+  const operation = emoteCacheWriteQueue.then(async () => {
+    const stored = await chrome.storage.local.get(EMOTE_CACHE_STORAGE_KEY);
+    const current = stored[EMOTE_CACHE_STORAGE_KEY];
+    const merged = mergeEmoteCacheSnapshots(current, incoming);
+    await chrome.storage.local.set({ [EMOTE_CACHE_STORAGE_KEY]: merged });
+    return { ok: true };
+  });
+  emoteCacheWriteQueue = operation.catch((error) => {
+    console.warn("Twitch Tuner: ошибка очереди сохранения кеша эмотов.", error);
+  });
+  return operation;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "TT_SAVE_WORKSPACE") {
     enqueueWorkspaceSave(message.base, message.workspace)
@@ -506,6 +617,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((error) => {
         console.warn("Twitch Tuner: не удалось сохранить рабочую панель.", error);
         sendResponse({ ok: false, message: "Не удалось сохранить рабочую панель." });
+      });
+    return true;
+  }
+  if (message?.type === "TT_SAVE_EMOTE_CACHE") {
+    enqueueEmoteCacheSave(message.cache)
+      .then(sendResponse)
+      .catch((error) => {
+        console.warn("Twitch Tuner: не удалось сохранить кеш эмотов.", error);
+        sendResponse({ ok: false, message: "Не удалось сохранить кеш эмотов." });
       });
     return true;
   }

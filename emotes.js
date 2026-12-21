@@ -160,7 +160,14 @@
       state.cache.channels = Object.fromEntries(keys.slice(0,MAX_CHANNEL_CACHES).map((key)=>[key,state.cache.channels[key]]));
       const ids = Object.keys(state.cache.twitchIds || {}).sort((a,b)=>(state.cache.twitchIds[b]?.fetchedAt || 0)-(state.cache.twitchIds[a]?.fetchedAt || 0));
       state.cache.twitchIds = Object.fromEntries(ids.slice(0,100).map((key)=>[key,state.cache.twitchIds[key]]));
-      await chrome.storage.local.set({ [CACHE_KEY]:state.cache });
+      const snapshot = JSON.parse(JSON.stringify(state.cache));
+      await new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage({ type: "TT_SAVE_EMOTE_CACHE", cache: snapshot }, (response) => {
+          if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+          if (!response?.ok) return reject(new Error(response?.message || "Background не сохранил кеш."));
+          resolve();
+        });
+      });
     } catch (error) { console.warn("Twitch Tuner: не удалось сохранить кеш эмотов.",error); }
   }
 

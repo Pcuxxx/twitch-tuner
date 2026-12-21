@@ -258,3 +258,53 @@ test("changing external API settings invalidates in-flight request identity", as
   assert.equal(fetchCount, 2);
   assert.equal(harness.local["tt:viewer-metrics:tracker:example_channel"]?.data?.value, 102);
 });
+
+
+test("concurrent emote cache saves from separate tabs merge instead of overwriting", async () => {
+  const now = Date.now();
+  const entry = (name, fetchedAt, scope = "channel") => ({
+    fetchedAt,
+    complete: true,
+    retryAt: fetchedAt + 6 * 60 * 60 * 1000,
+    emotes: [{
+      key: "ffz:" + name,
+      id: name,
+      name: name + "Emote",
+      provider: "ffz",
+      url: "https://cdn.frankerfacez.com/emoticon/" + name + "/2",
+      animated: false,
+      scope
+    }]
+  });
+  const existing = {
+    global: entry("global", now - 1000, "global"),
+    channels: { alice: entry("alice", now - 1000) },
+    twitchIds: { alice: { id: "123456", fetchedAt: now - 1000 } }
+  };
+  const harness = createHarness(async () => {
+    throw new Error("No network request expected");
+  }, { tt_emote_engine_cache_v1: existing });
+
+  const first = {
+    global: entry("stale", now - 5000, "global"),
+    channels: { bob: entry("bob", now) },
+    twitchIds: { bob: { id: "234567", fetchedAt: now } }
+  };
+  const second = {
+    global: entry("stale", now - 4000, "global"),
+    channels: { charlie: entry("charlie", now + 1) },
+    twitchIds: { charlie: { id: "345678", fetchedAt: now + 1 } }
+  };
+
+  const [firstResult, secondResult] = await Promise.all([
+    harness.send({ type: "TT_SAVE_EMOTE_CACHE", cache: first }),
+    harness.send({ type: "TT_SAVE_EMOTE_CACHE", cache: second })
+  ]);
+
+  assert.equal(firstResult?.ok, true);
+  assert.equal(secondResult?.ok, true);
+  const saved = harness.local.tt_emote_engine_cache_v1;
+  assert.equal(saved.global.emotes[0].name, "globalEmote", "a stale tab snapshot must not replace a fresher global cache");
+  assert.deepEqual(Object.keys(saved.channels).sort(), ["alice", "bob", "charlie"]);
+  assert.deepEqual(Object.keys(saved.twitchIds).sort(), ["alice", "bob", "charlie"]);
+});
