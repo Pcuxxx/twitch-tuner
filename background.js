@@ -771,11 +771,23 @@ async function saveWorkspaceObservations(rawSamples) {
       item.sourcePath === observation.sourcePath &&
       Math.abs(observation.capturedAt - item.capturedAt) <= OBSERVATION_DEDUPE_MS
     );
-    if (duplicateIndex >= 0) samples[duplicateIndex] = observation;
-    else samples.push(observation);
+    if (duplicateIndex >= 0) {
+      const existing = samples[duplicateIndex];
+      if (observation.capturedAt >= Number(existing.capturedAt)) {
+        samples[duplicateIndex] = observation;
+      }
+    } else {
+      samples.push(observation);
+    }
 
     if (observation.type !== "channel" || !observation.statusKnown) continue;
     const previous = statuses[observation.channel] || null;
+    const previousUpdatedAt = Number(previous?.updatedAt);
+    // Tabs can deliver observations out of order. An older sample may stay in
+    // history only when it is outside the dedupe window; it must never roll
+    // back the latest channel status or emit a transition notification.
+    if (Number.isFinite(previousUpdatedAt) && previousUpdatedAt > 0 &&
+        observation.capturedAt <= previousUpdatedAt) continue;
     const isTransitionToLive = Boolean(previous && previous.isLive === false && observation.isLive === true);
     const saved = savedChannels.find((item) => safeChannelName(item?.name) === observation.channel);
     const notificationsAllowed = Boolean(saved && saved.notify !== false && workspace.notificationsEnabled !== false);
