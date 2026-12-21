@@ -138,6 +138,8 @@ def main() -> None:
         fail("Передача настроек блокировщика должна повторяться до подтверждения")
     if 'data.type !== "config"' not in adblock_js or 'type: "ack"' not in adblock_js:
         fail("Page-world блокировщик должен подтверждать получение настроек")
+    if "upstream commit: 6931ee576ae0e7cf102cb74fc5068950ff08ad26" not in adblock_js or "ourTwitchAdSolutionsVersionName = '68.23.3'" not in adblock_js:
+        fail("Встроенный VAFT должен соответствовать закреплённому upstream-релизу v68.23.3")
     if "TT_FETCH_EMOTE_JSON" not in (ROOT / "background.js").read_text(encoding="utf-8"):
         fail("Фоновый обработчик каталога эмотов не зарегистрирован")
 
