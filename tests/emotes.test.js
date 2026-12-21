@@ -247,3 +247,72 @@ test("disabling custom emotes restores their original text in chat", () => {
   assert.deepEqual(replacements.map((node) => node.nodeValue), ["KEKW", "PogChamp"]);
   assert.equal(rebuildCalls, 1);
 });
+
+
+test("late channel emote response is cached without replacing the active channel", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "emotes.js"), "utf8");
+  const start = source.indexOf("  async function loadChannel(channel) {");
+  const end = source.indexOf("\n  async function syncChannel()", start);
+  assert.notEqual(start, -1, "loadChannel implementation must exist");
+  assert.notEqual(end, -1, "loadChannel implementation boundary must exist");
+
+  const resolvers = new Map();
+  const state = {
+    channel: "alice",
+    channelEmotes: [],
+    channelRequests: new Map(),
+    cache: { channels: {}, global: null, twitchIds: {} }
+  };
+  const context = vm.createContext({
+    state,
+    MAX_CHANNEL: 420,
+    CACHE_TTL: 6 * 60 * 60 * 1000,
+    PARTIAL_CACHE_RETRY_MS: 5 * 60 * 1000,
+    Date,
+    Promise,
+    Map,
+    console: { warn() {} },
+    cacheIsFresh() { return false; },
+    ffzChannel(channel) {
+      return new Promise((resolve) => resolvers.set(channel, resolve));
+    },
+    twitchId() { return Promise.reject(new Error("not needed for this isolated test")); },
+    unique(items) {
+      const byKey = new Map();
+      for (const item of items) if (item?.key && !byKey.has(item.key)) byKey.set(item.key, item);
+      return [...byKey.values()];
+    },
+    saveCache: async () => {},
+    schedulePartialCacheRetry() {},
+    rebuildIndex() {}
+  });
+
+  vm.runInContext(
+    source.slice(start, end) + "\nthis.loadChannel = loadChannel;",
+    context,
+    { filename: "emote-channel-race.js" }
+  );
+
+  const aliceRequest = context.loadChannel("alice");
+  state.channel = "bob";
+  const bobRequest = context.loadChannel("bob");
+
+  // The newer page's request completes first and becomes the visible set.
+  resolvers.get("bob")([{
+    key: "ffz:bob", id: "bob", name: "BobEmote", provider: "ffz",
+    url: "https://cdn.frankerfacez.com/emoticon/bob/2", scope: "channel"
+  }]);
+  await bobRequest;
+  assert.deepEqual(Array.from(state.channelEmotes, (item) => item.name), ["BobEmote"]);
+
+  // The old request completes afterwards. It should populate only Alice's cache.
+  resolvers.get("alice")([{
+    key: "ffz:alice", id: "alice", name: "AliceEmote", provider: "ffz",
+    url: "https://cdn.frankerfacez.com/emoticon/alice/2", scope: "channel"
+  }]);
+  await aliceRequest;
+
+  assert.deepEqual(Array.from(state.channelEmotes, (item) => item.name), ["BobEmote"]);
+  assert.equal(state.cache.channels.alice.emotes[0].name, "AliceEmote");
+  assert.equal(state.cache.channels.bob.emotes[0].name, "BobEmote");
+});
